@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import json
 import re
+import ssl
 import time
 import urllib.error
 import urllib.request
+
+import truststore
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -19,6 +22,26 @@ SEPARATOR = "\u241f"
 PUNCTUATION = {".", "!", "?", ",", ";", ":"}
 USER_AGENT = "TinAI/0.1 (local educational language-model experiment)"
 BOOK_LIMIT = 8_000
+
+# Use the operating system trust store (Windows CryptoAPI on Windows) while
+# retaining normal certificate-chain and hostname verification.
+_SSL_CONTEXT = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+_SSL_CONTEXT.verify_mode = ssl.CERT_REQUIRED
+_SSL_CONTEXT.check_hostname = True
+
+
+def is_certificate_verification_error(exc: BaseException) -> bool:
+    """Return True for certificate-verification failures, including URLError wrappers."""
+    candidates = [exc, getattr(exc, "reason", None), exc.__cause__, exc.__context__]
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        if isinstance(candidate, ssl.SSLCertVerificationError):
+            return True
+        message = str(candidate).upper()
+        if "CERTIFICATE_VERIFY_FAILED" in message or "CERTIFICATE VERIFY FAILED" in message:
+            return True
+    return False
 
 def load_manifest(root: Path) -> dict[str, Any]:
     path = root / "corpora.json"
@@ -44,7 +67,7 @@ def download_book(book: dict[str, Any], raw_dir: Path) -> Path:
                 url,
                 headers={"User-Agent": USER_AGENT, "Accept": "text/plain,*/*"},
             )
-            with urllib.request.urlopen(request, timeout=45) as response:
+            with urllib.request.urlopen(request, timeout=45, context=_SSL_CONTEXT) as response:
                 payload = response.read()
             text = payload.decode("utf-8-sig", errors="replace")
             if len(text) < 1000 or "<html" in text[:500].lower():
@@ -54,6 +77,17 @@ def download_book(book: dict[str, Any], raw_dir: Path) -> Path:
             time.sleep(0.2)
             return destination
         except (OSError, urllib.error.URLError, TimeoutError, ValueError) as exc:
+            if is_certificate_verification_error(exc):
+                raise RuntimeError(
+                    "TinAI could not establish a trusted HTTPS connection to Project Gutenberg. "
+                    "Certificate verification is still enabled. Windows does not trust the "
+                    "certificate chain presented by this connection. This can happen when a "
+                    "network filter, proxy, or security program inspects encrypted traffic and "
+                    "its trusted root certificate is missing or misconfigured. Try a different "
+                    "trusted network, or ask the device/network administrator to check the "
+                    "Windows trusted root certificates. TinAI will not bypass certificate checks.\n"
+                    f"Connection details: {exc}"
+                ) from exc
             errors.append(f"{url}: {exc}")
     raise RuntimeError(
         f"Could not download Project Gutenberg ebook #{book_id} ({book['title']}).\n"
