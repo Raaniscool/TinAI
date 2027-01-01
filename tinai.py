@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import sys
 from pathlib import Path
@@ -26,8 +27,8 @@ def load_model() -> dict[str, Any]:
         )
     with MODEL_PATH.open("r", encoding="utf-8") as handle:
         model = json.load(handle)
-    if model.get("format_version") != 1 or not model.get("corpora"):
-        raise ValueError("The saved model is not a supported TinAI model. Train again.")
+    if model.get("format_version") != 2 or not model.get("corpora"):
+        raise ValueError("This TinAI build needs a newly trained association model. Open Training and train again.")
     return model
 
 def weighted_token(options: list[list[Any]]) -> str | None:
@@ -75,6 +76,60 @@ def format_tokens(tokens: list[str]) -> str:
             capitalize_next = False
     return output.strip()
 
+
+def rank_association_starts(
+    corpus_data: dict[str, Any],
+    prompt_tokens: list[str],
+) -> list[tuple[float, str]]:
+    """Rank learned sentence openings by their co-occurrence with the full prompt."""
+    associations = corpus_data.get("associations", {})
+    sentence_count = max(1, int(corpus_data.get("sentence_count", 1)))
+    scores: dict[str, float] = {}
+
+    for term in set(prompt_tokens):
+        options = associations.get(term)
+        if not options:
+            continue
+        document_frequency = sum(max(0, int(item[1])) for item in options)
+        if document_frequency <= 0:
+            continue
+        inverse_frequency = math.log(
+            (sentence_count + 1) / (document_frequency + 1)
+        )
+        # Very common words carry little information. This is corpus-derived weighting,
+        # not a hand-written list of intents or conversational trigger words.
+        if inverse_frequency < 0.6:
+            continue
+        for prefix, count in options:
+            frequency = max(0, int(count))
+            if frequency:
+                scores[str(prefix)] = scores.get(str(prefix), 0.0) + (
+                    inverse_frequency * (1.0 + math.log(frequency))
+                )
+
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+def choose_association_start(
+    ranked: list[tuple[float, str]],
+) -> list[str] | None:
+    if not ranked:
+        return None
+    best_score = ranked[0][0]
+    # Keep a small set of similarly relevant openings for natural variation without
+    # letting a weak accidental match overwhelm the strongest association.
+    near_best = [
+        item for item in ranked[:12]
+        if item[0] >= best_score * 0.85
+    ]
+    if not near_best:
+        near_best = ranked[:1]
+    weights = [max(1, int(score * 1000)) for score, _ in near_best]
+    selected = random.choices(near_best, weights=weights, k=1)[0][1]
+    prefix = selected.split(SEPARATOR)
+    return prefix if len(prefix) >= 2 else None
+
+
 def generate_reply(
     model: dict[str, Any],
     prompt: str = "",
@@ -85,48 +140,45 @@ def generate_reply(
     if genre not in ("all", *corpora.keys()):
         raise ValueError(f"Unknown genre: {genre}")
 
-    prompt_tokens = tokenize(prompt)
-    if len(prompt_tokens) >= 2:
-        context = (prompt_tokens[-2], prompt_tokens[-1])
-    else:
-        context = (START, START)
+    prompt_tokens = [
+        token for token in tokenize(prompt)
+        if token not in (".", "!", "?", ",", ";", ":")
+    ]
+    if not prompt_tokens:
+        return "I haven't learned an association to those words yet."
 
-    # "all" chooses one genre for the whole reply. This avoids style-switching
-    # after every word while still giving every genre an equal chance over time.
-    selected_genre = genre
     if genre == "all":
-        context_key = context[0] + SEPARATOR + context[1]
-        matching = [
-            name for name in corpora
-            if context_key in corpora[name]["transitions"]
+        # Retain equal-genre sampling. Learned prompt associations determine eligibility.
+        eligible = [
+            name for name, data in corpora.items()
+            if rank_association_starts(data, prompt_tokens)
         ]
-        selected_genre = random.choice(matching or list(corpora.keys()))
+        if not eligible:
+            return "I haven't learned an association to those words yet."
+        selected_genre = random.choice(eligible)
+    else:
+        selected_genre = genre
 
-    # Use the prompt only when the selected genre has actually observed the context.
-    if next_word(corpora, selected_genre, context) is None:
-        context = (START, START)
+    ranked = rank_association_starts(corpora[selected_genre], prompt_tokens)
+    prefix = choose_association_start(ranked)
+    if not prefix:
+        return "I haven't learned an association to those words yet."
 
-    generated: list[str] = []
-    attempts = 0
-    while len([token for token in generated if token not in (".", "!", "?", ",", ";", ":")]) < max_words and attempts < max_words * 5:
-        attempts += 1
+    generated = list(prefix)
+    context = (generated[-2], generated[-1])
+    word_count = sum(token not in (".", "!", "?", ",", ";", ":") for token in generated)
+
+    while word_count < max_words:
         token = next_word(corpora, selected_genre, context)
-        if token is None:
-            context = (START, START)
-            continue
-        if token == START:
-            context = (START, START)
-            continue
-        generated.append(token)
-        if token in (".", "!", "?"):
-            # Return one complete sentence per turn instead of looping into
-            # another sentence and sometimes repeating the same opening.
+        if token is None or token == START:
             break
-        else:
-            context = (context[1], token)
+        generated.append(token)
+        if token not in (".", "!", "?", ",", ";", ":"):
+            word_count += 1
+        if token in (".", "!", "?"):
+            break
+        context = (context[1], token)
 
-    if not generated:
-        return "I do not know how to continue that yet."
     result = format_tokens(generated)
     if result and result[-1] not in ".!?":
         result += "."
