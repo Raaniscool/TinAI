@@ -895,7 +895,11 @@ class TinAIApp(tk.Tk):
             max_words = int(self.chat_reply_words_var.get())
             reply = generate_reply(self.model, prompt, genre, max_words=max_words)
         except (KeyError, TypeError, ValueError) as exc:
-            reply = f"I had trouble generating a reply: {exc}"
+            self._append("System", f"Generation error: {exc}", "system", save=False)
+            return
+        if reply is None:
+            self.status_var.set("No learned association found in the selected corpus")
+            return
         self._append("TinAI", reply, "tinai", save=True)
 
     def clear_chat(self) -> None:
