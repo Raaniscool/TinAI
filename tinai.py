@@ -107,7 +107,8 @@ def rank_association_starts(
                     inverse_frequency * (1.0 + math.log(frequency))
                 )
 
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    ranked = [(score, prefix) for prefix, score in scores.items()]
+    return sorted(ranked, key=lambda item: (-item[0], item[1]))
 
 
 def choose_association_start(
