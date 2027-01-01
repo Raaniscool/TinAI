@@ -16,6 +16,18 @@ TinAI.exe is a graphical desktop application. Double-click it to open its own wi
 
 The source texts and trained model are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. This lets the app work even when the EXE is in your Downloads folder.
 
+## Desktop app sections
+
+The TinAI desktop window is organized into five tabs:
+
+- **Chat:** conversation window, corpus/style selector, reply-size selector, clear and export controls.
+- **Training:** full-library training button, book-by-book progress, and a live training log.
+- **Corpora:** browse all 19 categories and inspect every source book and author/translator.
+- **Settings:** Dark/Light theme, default corpus, reply length, local chat-history saving, and training confirmation.
+- **Model:** trained book/word/context statistics, source-library version status, and model storage location.
+
+Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history is optional and remains on the computer when enabled.
+
 ## The training library
 
 TinAI now has **19 separate corpora containing 47 unique books**. They cover narrative fiction, drama, civic essays, general exposition, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing, astronomy, social observation, economics, cooking, English grammar, biology, and history.
