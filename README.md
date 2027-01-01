@@ -21,12 +21,12 @@ The source texts and trained model are stored in %LOCALAPPDATA%\\TinAI\\, not be
 The TinAI desktop window is organized into five tabs:
 
 - **Chat:** conversation window, corpus/style selector, reply-size selector, clear and export controls.
-- **Training:** full-library training button, book-by-book progress, and a live training log.
+- **Training:** full-library training button, file-by-file progress, and a live training log. You can also browse for multiple local `.txt` documents in File Explorer. Selected files are remembered between launches and added as a separate **My TXT documents** corpus; each file contributes up to 8,000 words.
 - **Corpora:** browse all 19 categories and inspect every source book and author/translator.
 - **Settings:** Dark/Light theme, default corpus, reply length, local chat-history saving, and training confirmation.
 - **Model:** trained book/word/context statistics, source-library version status, and model storage location.
 
-Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history is optional and remains on the computer when enabled.
+Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history is optional and remains on the computer when enabled. Selected TXT file paths are stored in %LOCALAPPDATA%\\TinAI\\custom_txt_sources.json; the original files are read in place and are not copied or modified.
 
 ## The training library
 
