@@ -170,7 +170,13 @@ def clean_training_text(text: str, title: str | None = None, author: str | None 
         if line_number < 100 and (
             metadata_line.match(line)
             or (author_key and (normalized == author_key or normalized == f"by {author_key}"))
-            or (title_key and (normalized == title_key or (title_key in normalized and word_count <= 20)))
+            or (
+                title_key
+                and (
+                    normalized == title_key
+                    or (author_key and title_key in normalized and author_key in normalized and word_count <= 12)
+                )
+            )
             or (re.match(r"^by\s+", line, re.IGNORECASE) and word_count <= 12)
         ):
             continue
