@@ -2,7 +2,7 @@
 
 TinAI is an experimental, local English-text learner. It learns word transitions and sentence-level co-occurrence associations from human-authored English texts, then uses the user's full message to select a learned starting context before generating a short reply.
 
-> **Research honesty:** TinAI is still a word-level Markov model, not a semantic or reasoning model. Its association index measures which words occurred in the same training sentences and ranks sentence openings using corpus-derived inverse-frequency weights. It does not understand meaning, reason, or hold beliefs. There are no hardcoded greeting/question-to-reply mappings; when no informative learned association exists, TinAI reports that limitation rather than selecting an unrelated random sentence.
+> **Research honesty:** TinAI is still a word-level Markov model, not a semantic or reasoning model. Its association index measures which words occurred in the same training sentences and ranks sentence openings using corpus-derived inverse-frequency weights. It does not understand meaning, reason, or hold beliefs. There are no hardcoded greeting/question-to-reply mappings. When no informative learned association exists, TinAI generates no reply; the desktop app reports the missing match as a system status rather than speaking on the model's behalf.
 
 ## Run TinAI as a normal Windows program
 
