@@ -40,6 +40,9 @@ jobs:
       - name: Pretrain the model bundled with the desktop app
         run: python train.py --pretrained
 
+      - name: Evaluate the full-corpus sentence retrieval baseline
+        run: python evaluate_tinai.py --output evaluation-results.json
+
       - name: Build TinAI desktop executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --collect-all truststore --add-data "corpora.json;." --add-data "models/tinai_model.json;models" --add-data "version.txt;." tinai_gui.py
 
@@ -55,6 +58,14 @@ jobs:
             dist/TinAI-Updater.exe
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload full-corpus evaluation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-Sentence-Retrieval-Evaluation
+          path: evaluation-results.json
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Publish versioned GitHub release for in-app updates
         if: github.event_name != 'pull_request'
