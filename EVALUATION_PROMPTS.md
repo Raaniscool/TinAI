@@ -7,9 +7,10 @@ This file contains a fixed set of 30 prompts for qualitative comparisons between
 1. Record the Git commit, corpus manifest version, selected corpus/style, reply length, and date of each run.
 2. Use the same style and reply-length settings for every version being compared.
 3. Start a fresh chat for each prompt. The current interface does not pass earlier conversation turns into generation, so do not treat this set as a multi-turn memory test.
-4. Run each prompt three times when generation is stochastic. Save the exact outputs rather than choosing only the best one.
+4. Save the exact output for every prompt. The sentence-retrieval version should be deterministic; repeat a few prompts to check that identical inputs produce identical outputs.
 5. Do not add these prompts or their expected outputs to TinAI's training text before the comparison. Keep evaluation material separate from training material.
-6. Score fluency and relevance separately from factual correctness. Check factual claims against a current, reliable reference; a fluent response is not automatically correct.
+6. Score relevance, completeness, coherence, and grammar separately from factual correctness. Check factual claims against a current, reliable reference; a fluent response is not automatically correct.
+7. Record **no reply** as a result rather than forcing a weak match. Also record whether an output is a complete sentence copied from one source sentence or a generated sequence.
 
 This is a consistent qualitative test set, not a validated benchmark or proof of semantic understanding. It contains no hidden reference answers and should not be used to claim factual accuracy without independent checking.
 
@@ -60,6 +61,20 @@ This is a consistent qualitative test set, not a validated benchmark or proof of
 28. What makes an explanation easy to understand?
 29. Can a mistake lead to a useful discovery? Explain with an example.
 30. What would you want to learn about a place you have never visited?
+
+
+## Architecture-specific checks
+
+The sentence-retrieval version must return one complete sentence that exists in the trained sentence index. It must not continue a retrieved opening with Markov transitions, combine multiple source sentences, or add a made-up ending. When no sentence meets the retrieval threshold, no reply is an acceptable and often preferable result.
+
+For every prompt, record:
+- Exact prompt and exact output.
+- Whether output is one complete indexed source sentence.
+- Whether the sentence directly answers or responds to the prompt, not merely shares a word.
+- Whether the output is grammatical and readable.
+- Any factual claim that needs independent verification.
+
+The sentence retriever is an extractive baseline. Do not describe a high keyword-match score as semantic understanding. The current 30 prompts are a qualitative development set, not a hidden test set. A future model needs separate held-out prompts and unseen training text before its results can support broader claims.
 
 ## Simple output scoring
 
