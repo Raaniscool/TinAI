@@ -10,7 +10,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ START = "<START>"
 SEPARATOR = "\u241f"
 PUNCTUATION = {".", "!", "?", ",", ";", ":"}
 USER_AGENT = "TinAI/0.1 (local educational language-model experiment)"
-BOOK_LIMIT = 25_000
+BOOK_LIMIT = 8_000
 
 def load_manifest(root: Path) -> dict[str, Any]:
     path = root / "corpora.json"
