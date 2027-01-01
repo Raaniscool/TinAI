@@ -1,0 +1,76 @@
+{
+  "fiction": {
+    "description": "Narrative fiction: novels and short stories. Adds narration, descriptions, character actions, and everyday exchanges.",
+    "books": [
+      {
+        "id": 11,
+        "title": "Alice's Adventures in Wonderland",
+        "author": "Lewis Carroll",
+        "url": "https://www.gutenberg.org/ebooks/11"
+      },
+      {
+        "id": 84,
+        "title": "Frankenstein; or, The Modern Prometheus",
+        "author": "Mary Wollstonecraft Shelley",
+        "url": "https://www.gutenberg.org/ebooks/84"
+      },
+      {
+        "id": 1661,
+        "title": "The Adventures of Sherlock Holmes",
+        "author": "Arthur Conan Doyle",
+        "url": "https://www.gutenberg.org/ebooks/1661"
+      }
+    ]
+  },
+  "drama": {
+    "description": "Plays and staged dialogue. Adds turn-taking, questions, commands, replies, and expressive speech.",
+    "books": [
+      {
+        "id": 100,
+        "title": "The Complete Works of William Shakespeare",
+        "author": "William Shakespeare",
+        "url": "https://www.gutenberg.org/ebooks/100"
+      }
+    ]
+  },
+  "civic_essays": {
+    "description": "Arguments, essays, and persuasive prose. Adds explanations, claims, reasons, transitions, and formal vocabulary.",
+    "books": [
+      {
+        "id": 18,
+        "title": "The Federalist Papers",
+        "author": "Alexander Hamilton, John Jay, and James Madison",
+        "url": "https://www.gutenberg.org/ebooks/18"
+      },
+      {
+        "id": 147,
+        "title": "Common Sense",
+        "author": "Thomas Paine",
+        "url": "https://www.gutenberg.org/ebooks/147"
+      }
+    ]
+  },
+  "expository": {
+    "description": "History, science, and language instruction. Adds factual exposition, definitions, descriptions, and explanatory structures.",
+    "books": [
+      {
+        "id": 754,
+        "title": "The Story of Mankind",
+        "author": "Hendrik Willem van Loon",
+        "url": "https://www.gutenberg.org/ebooks/754"
+      },
+      {
+        "id": 2929,
+        "title": "The Origin of Species (review by Thomas Henry Huxley)",
+        "author": "Thomas Henry Huxley",
+        "url": "https://www.gutenberg.org/ebooks/2929"
+      },
+      {
+        "id": 37134,
+        "title": "The Elements of Style",
+        "author": "William Strunk",
+        "url": "https://www.gutenberg.org/ebooks/37134"
+      }
+    ]
+  }
+}
