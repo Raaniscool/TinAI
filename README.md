@@ -1,54 +1,69 @@
 # TinAI
 
-TinAI is an experimental, local English-text learner. The first milestone is deliberately modest: learn word-to-word patterns from several distinct, human-authored text collections and generate short, imperfect English-like replies on a CPU.
+TinAI is an experimental, local English-text learner. Its first milestone is to learn word-to-word patterns from several distinct, human-authored text collections and generate short, imperfect English-like replies on a CPU.
 
-> **Research honesty:** this first version is a genre-balanced word n-gram/Markov language model. It can imitate local word patterns, but it does not understand meaning, hold beliefs, or reason like a person. This is a baseline to test, not a claim of general intelligence.
+> **Research honesty:** the first version is a genre-balanced word n-gram/Markov language model. It imitates local word patterns. It does not understand meaning, reason, or hold beliefs. It is a baseline to test, not a claim of general intelligence.
 
-## Run it on Windows
+## Run TinAI as a normal Windows program
+
+The intended app is **TinAI.exe**, a graphical Windows desktop application. Double-click it to open its own window. You do not need to open PowerShell, install Python, or use a terminal to run the packaged executable.
+
+1. Download the \`TinAI-Windows-Desktop\` artifact from the latest successful run in the [GitHub Actions page](https://github.com/Raaniscool/TinAI/actions).
+2. Extract the ZIP file.
+3. Double-click \`TinAI.exe\`.
+4. Click **Train TinAI**. The first training run downloads the nine selected Project Gutenberg plain-text books, so it needs internet access.
+5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline.
+
+The downloaded text and saved model are stored in \`%LOCALAPPDATA%\\TinAI\\\`, not beside the executable. This lets the app work even when the EXE is in a Downloads folder.
+
+## Build the Windows executable yourself
+
+For developers who want to build from source:
 
 1. Install Python 3.10 or newer.
 2. Download or clone this repository.
-3. Double-click `build_windows.bat` to build `dist\TinAI.exe`, or run:
-   ```powershell
-   py tinai.py
-   ```
-4. On first launch choose **Train**. TinAI downloads the selected Project Gutenberg plain-text books into `data\raw\`, trains the model, and saves it to `models\tinai_model.json`.
-5. Choose **Chat** and start typing.
+3. Double-click \`build_windows.bat\`.
+4. The resulting app is \`dist\\TinAI.exe\`.
 
-The first training run needs an internet connection. After the books and model are saved, chat works offline.
+The build script runs unit tests and packages the GUI with PyInstaller's windowed mode. The finished executable does not show a console window.
 
 ## Corpora
 
-The initial training collection is deliberately split into genres so one large book or style does not dominate:
+The initial training collection is split into four distinct genres:
 
 - **Narrative fiction:** Lewis Carroll, Mary Shelley, Arthur Conan Doyle.
 - **Stage dialogue and drama:** William Shakespeare.
 - **Argument and civic essays:** Alexander Hamilton, John Jay, James Madison, Thomas Paine.
 - **Expository writing:** Hendrik Willem van Loon, Thomas Henry Huxley, William Strunk.
 
-See [CORPORA.md](CORPORA.md) for every title, author, eBook ID, source, and rights note. TinAI downloads the original plain-text book files; it does not train on Project Gutenberg's generated catalog summaries.
+See [CORPORA.md](CORPORA.md) for every title, author, eBook ID, source, and rights note. TinAI downloads the original plain-text book files. It does not train on Project Gutenberg's generated catalog summaries.
 
-Project Gutenberg labels the listed texts public domain in the United States. Copyright status can differ outside the US. TinAI keeps the source URLs and book metadata in its manifest so the data can be audited.
+The listed editions are described as public domain in the United States. Copyright status can differ elsewhere. TinAI keeps the source URLs and book metadata in its manifest so the data can be audited.
 
-## Commands
+## Source commands
 
-```powershell
-py tinai.py            # interactive menu
-py tinai.py --train    # download books and train
-py tinai.py --chat     # open chat (requires a trained model)
-py tinai.py --chat --genre fiction
-```
+The graphical app is launched with:
 
-Genres: `all`, `fiction`, `drama`, `civic_essays`, `expository`.
+\`\`\`powershell
+py tinai_gui.py
+\`\`\`
+
+The optional terminal trainer and chat interface remain available for debugging:
+
+\`\`\`powershell
+py tinai.py --train
+py tinai.py --chat
+\`\`\`
 
 ## Project layout
 
-- `tinai.py` — interactive console application and generation.
-- `train.py` — download, clean, tokenize, and train the model.
-- `corpora.json` — auditable corpus manifest.
-- `data/raw/` — downloaded source texts (created at runtime; not committed).
-- `models/` — trained model (created at runtime; not committed).
-- `.github/workflows/build-windows.yml` — builds a Windows executable on pushes.
+- \`tinai_gui.py\` — graphical Windows application.
+- \`tinai.py\` — generation logic and optional terminal interface.
+- \`train.py\` — corpus downloader, text cleaning, and model trainer.
+- \`corpora.json\` — auditable corpus manifest.
+- \`test_tinai.py\`, \`test_tinai_gui.py\` — automated tests.
+- \`build_windows.bat\` — local Windows GUI executable builder.
+- \`.github/workflows/build-windows.yml\` — builds and uploads the Windows executable.
 
 ## Limitations and next experiments
 
@@ -56,4 +71,4 @@ This prototype has no tokenizer vocabulary learning, neural embeddings, semantic
 
 ## Data and attribution
 
-The original works remain attributable to their human authors. Project Gutenberg provides the downloadable editions and book-level rights notices. See [Project Gutenberg's license information](https://www.gutenberg.org/policy/license.html) and [permission guidance](https://www.gutenberg.org/policy/permission.html).
+The original works remain attributable to their human authors. Project Gutenberg provides the downloadable editions and book-level rights notices. See [license information](https://www.gutenberg.org/policy/license.html) and [permission guidance](https://www.gutenberg.org/policy/permission.html).
