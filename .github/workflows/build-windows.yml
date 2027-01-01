@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: tinai-windows-desktop-main-txt-import
@@ -24,8 +24,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyInstaller
+      - name: Install build dependencies
         run: python -m pip install --upgrade pip pyinstaller truststore
+
+      - name: Set version for this release
+        run: Set-Content -Path version.txt -Value "0.1.${{ github.run_number }}" -Encoding ascii -NoNewline
 
       - name: Run unit tests
         run: python -m unittest -v
@@ -34,12 +37,30 @@ jobs:
         run: python train.py --pretrained
 
       - name: Build TinAI desktop executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --collect-all truststore --add-data "corpora.json;." --add-data "models/tinai_model.json;models" tinai_gui.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --collect-all truststore --add-data "corpora.json;." --add-data "models/tinai_model.json;models" --add-data "version.txt;." tinai_gui.py
 
-      - name: Upload Windows executable
+      - name: Build TinAI updater helper
+        run: pyinstaller --noconfirm --clean --onefile --console --name TinAI-Updater tinai_updater.py
+
+      - name: Upload Windows desktop files
         uses: actions/upload-artifact@v4
         with:
           name: TinAI-Windows-Desktop
-          path: dist/TinAI.exe
+          path: |
+            dist/TinAI.exe
+            dist/TinAI-Updater.exe
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish versioned GitHub release for in-app updates
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: TinAI v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            dist/TinAI.exe
+            dist/TinAI-Updater.exe
+          fail_on_unmatched_files: true
