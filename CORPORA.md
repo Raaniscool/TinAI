@@ -1,6 +1,6 @@
 # TinAI corpus library and provenance
 
-TinAI currently uses 21 distinct corpora containing 70 unique Project Gutenberg books. The groups expose the learner to different forms of English, with added emphasis on conversational writing, everyday interactions, character dialogue, and accessible fiction. Each book contributes up to 8,000 lexical words during training. Sources are original Project Gutenberg plain-text editions; verify local copyright status outside the United States.
+TinAI currently uses 21 distinct corpora containing 72 unique Project Gutenberg books. The groups expose the learner to different forms of English, with added emphasis on conversational writing, everyday interactions, character dialogue, and accessible fiction. Each book contributes up to 8,000 lexical words during training. Sources are original Project Gutenberg plain-text editions; verify local copyright status outside the United States.
 
 ## Corpus overview
 
@@ -9,7 +9,7 @@ TinAI currently uses 21 distinct corpora containing 70 unique Project Gutenberg 
 | fiction | Narrative fiction: novels and short stories. Adds narration, character actions, scene changes, descriptions, and dialogue embedded in stories. | 3 |
 | drama | Stage plays and dramatic dialogue. Adds turn-taking, spoken questions, replies, interruptions, stage directions, wit, and expressive speech. | 3 |
 | civic essays | Civic argument and persuasive essays. Adds claims, reasons, counterarguments, transitions, and formal public language. | 2 |
-| expository | General expository prose. Adds historical explanation, scientific discussion, definitions, and structured descriptions. | 2 |
+| expository | General expository prose and educational dialogue. Adds definitions, question-led teaching, step-by-step explanations, everyday examples, and structured descriptions. | 3 |
 | memoirs and life writing | First-person life stories and memoirs. Adds personal chronology, recollection, reflection, family references, and autobiographical narration. | 3 |
 | diaries and journals | Daily records and personal journals. Adds dated entries, ordinary routines, observations, first-person reactions, and conversational asides. | 2 |
 | letters and correspondence | Letters and epistolary travel writing. Adds direct address, greetings, personal explanations, updates, and reader-focused prose. | 3 |
@@ -17,7 +17,7 @@ TinAI currently uses 21 distinct corpora containing 70 unique Project Gutenberg 
 | philosophy and ethics | Philosophical dialogue and ethical reflection. Adds abstract reasoning, definitions, thought experiments, questions, and reflective argument. | 3 |
 | poetry | Poetry and verse. Adds rhythm-shaped phrasing, figurative language, compressed expression, varied line structures, and poetic diction. | 3 |
 | folklore and fables | Folktales, fairy tales, fables, and mythology. Adds short story arcs, repeated patterns, moral conclusions, dialogue, and traditional storytelling. | 4 |
-| nature and field observation | Nature writing and field observation. Adds sensory description, careful observation, seasonal language, and accounts of plants, animals, and landscapes. | 3 |
+| nature and field observation | Nature writing, field observation, and accessible elementary natural-science teaching. Adds sensory description, careful observation, simple explanations, and examples about plants, animals, and landscapes. | 4 |
 | astronomy and space science | Popular astronomy and science explanation. Adds technical vocabulary, explanation of natural phenomena, comparison, and accessible scientific prose. | 2 |
 | social observation | Social analysis and observation of communities. Adds descriptive reporting, social critique, personal testimony, and discussion of institutions and everyday conditions. | 2 |
 | economics and commerce | Economic writing and political economy. Adds formal definitions, explanations of production and trade, analytical comparisons, and abstract nonfiction prose. | 2 |
@@ -55,10 +55,11 @@ Civic argument and persuasive essays. Adds claims, reasons, counterarguments, tr
 
 ### expository
 
-General expository prose. Adds historical explanation, scientific discussion, definitions, and structured descriptions.
+General expository prose and educational dialogue. Adds definitions, question-led teaching, step-by-step explanations, everyday examples, and structured descriptions.
 
 - **#754: The Story of Mankind** — Hendrik Willem van Loon. https://www.gutenberg.org/ebooks/754
 - **#2929: The Origin of Species (review from The Westminster Review)** — Thomas Henry Huxley. https://www.gutenberg.org/ebooks/2929
+- **#36691: Conversations on Natural Philosophy, in which the Elements of that Science are Familiarly Explained** — Jane Marcet; revised and supplemented with questions and a glossary by Thomas P. Jones. https://www.gutenberg.org/ebooks/36691
 
 ### memoirs and life writing
 
@@ -118,11 +119,12 @@ Folktales, fairy tales, fables, and mythology. Adds short story arcs, repeated p
 
 ### nature and field observation
 
-Nature writing and field observation. Adds sensory description, careful observation, seasonal language, and accounts of plants, animals, and landscapes.
+Nature writing, field observation, and accessible elementary natural-science teaching. Adds sensory description, careful observation, simple explanations, and examples about plants, animals, and landscapes.
 
 - **#1408: The Natural History of Selborne** — Gilbert White. https://www.gutenberg.org/ebooks/1408
 - **#205: Walden, and On The Duty Of Civil Disobedience** — Henry David Thoreau. https://www.gutenberg.org/ebooks/205
 - **#944: The Voyage of the Beagle** — Charles Darwin. https://www.gutenberg.org/ebooks/944
+- **#58421: The Child's Book of Nature** — Worthington Hooker. https://www.gutenberg.org/ebooks/58421
 
 ### astronomy and space science
 
@@ -207,4 +209,4 @@ Accessible, character-driven fiction, coming-of-age stories, family life, friend
 
 ## Training limits
 
-The current per-book cap is 8,000 lexical words. With 70 built-in books, the maximum built-in training volume is 560,000 lexical words. The actual amount is lower whenever a source contains fewer usable words. User-selected TXT files are a separate corpus and each file has the same per-file cap.
+The current per-book cap is 8,000 lexical words. With 72 built-in books, the maximum built-in training volume is 576,000 lexical words. The actual amount is lower whenever a source contains fewer usable words. User-selected TXT files are a separate corpus and each file has the same per-file cap.
