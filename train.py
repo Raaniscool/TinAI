@@ -302,6 +302,7 @@ def build_custom_text_corpus(
                 f"TXT file '{path.name}' contains no usable English word tokens."
             )
         total_words += words
+        total_sentences += sentences
         source_files.append(path.name)
         print(f"  learned {words:,} words from {path.name} ({sentences:,} sentences)")
 
