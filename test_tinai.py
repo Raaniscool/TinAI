@@ -219,13 +219,13 @@ class CorpusTests(unittest.TestCase):
         words, sentences = add_book_counts(
             {},
             "One complete sentence. Another sentence that is cut off.",
-            3,
+            4,
             transitions_4gram={},
             sentence_index=sentence_index,
             sentence_document_frequency=sentence_df,
         )
-        self.assertEqual(words, 3)
-        self.assertEqual(sentences, 1)
+        self.assertEqual(words, 4)
+        self.assertEqual(sentences, 2)
         self.assertEqual(sentence_index, ["One complete sentence."])
         self.assertEqual(sentence_df["one"], 1)
         self.assertEqual(sentence_df["sentence"], 1)
