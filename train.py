@@ -15,7 +15,8 @@ import urllib.request
 import truststore
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
+import codecs
 
 START = "<START>"
 SEPARATOR = "\u241f"
@@ -157,12 +158,90 @@ def add_book_counts(
         seen_sentences += 1
     return seen_words, seen_sentences
 
+def read_local_txt(path: Path) -> str:
+    """Read common Windows and Unicode text-file encodings without losing text."""
+    try:
+        payload = path.read_bytes()
+    except OSError as exc:
+        raise RuntimeError(f"Could not read TXT file '{path}': {exc}") from exc
+
+    if payload.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return payload.decode("utf-16")
+    try:
+        return payload.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        # Windows Notepad's legacy ANSI save format is usually Windows-1252.
+        return payload.decode("cp1252")
+
+
+def build_custom_text_corpus(
+    paths: Sequence[str | Path] | None,
+    word_limit: int = BOOK_LIMIT,
+) -> dict[str, Any] | None:
+    """Build a separate corpus from selected local .txt files."""
+    if not paths:
+        return None
+
+    normalized: list[Path] = []
+    seen: set[str] = set()
+    for item in paths:
+        path = Path(item).expanduser()
+        if path.suffix.lower() != ".txt":
+            raise RuntimeError(f"Only .txt files can be trained: {path}")
+        try:
+            path = path.resolve(strict=True)
+        except OSError as exc:
+            raise RuntimeError(f"TXT source file no longer exists: {path}") from exc
+        if not path.is_file():
+            raise RuntimeError(f"TXT source is not a file: {path}")
+        identity = str(path).casefold()
+        if identity not in seen:
+            normalized.append(path)
+            seen.add(identity)
+
+    if not normalized:
+        return None
+
+    transitions: dict[str, Counter[str]] = {}
+    total_words = 0
+    source_files: list[str] = []
+    print("[custom_texts] Your local TXT documents")
+    for path in normalized:
+        text = read_local_txt(path)
+        words, sentences = add_book_counts(transitions, text, word_limit)
+        if words == 0:
+            raise RuntimeError(
+                f"TXT file '{path.name}' contains no usable English word tokens."
+            )
+        total_words += words
+        source_files.append(path.name)
+        print(f"  learned {words:,} words from {path.name} ({sentences:,} sentences)")
+
+    compact = {
+        context: [[word, count] for word, count in counts.most_common()]
+        for context, counts in transitions.items()
+    }
+    print(
+        f"  local TXT total: {total_words:,} words from "
+        f"{len(source_files)} files; {len(compact):,} contexts\n"
+    )
+    return {
+        "description": "Text learned from TXT documents selected by the user.",
+        "book_count": len(source_files),
+        "training_words": total_words,
+        "source_files": source_files,
+        "context_count": len(compact),
+        "transitions": compact,
+    }
+
 def train_model(
     root: Path,
     word_limit: int = BOOK_LIMIT,
     data_root: Path | None = None,
+    extra_text_paths: Sequence[str | Path] | None = None,
 ) -> Path:
     manifest = load_manifest(root)
+    custom_corpus = build_custom_text_corpus(extra_text_paths, word_limit)
     output_root = data_root or root
     raw_dir = output_root / "data" / "raw"
     model_dir = output_root / "models"
@@ -214,8 +293,20 @@ def train_model(
         total_books += genre_books
         print(f"  genre total: {genre_words:,} words; {len(compact):,} contexts\n")
 
+    custom_file_count = 0
+    custom_word_count = 0
+    if custom_corpus:
+        model["corpora"]["custom_texts"] = custom_corpus
+        custom_file_count = int(custom_corpus["book_count"])
+        custom_word_count = int(custom_corpus["training_words"])
+        total_books += custom_file_count
+        total_words += custom_word_count
+
     model["summary"] = {
         "books": total_books,
+        "gutenberg_books": total_books - custom_file_count,
+        "custom_text_files": custom_corpus.get("source_files", []) if custom_corpus else [],
+        "custom_text_training_words": custom_word_count,
         "training_words": total_words,
         "genres": len(model["corpora"]),
         "book_ids": sorted(
@@ -229,7 +320,7 @@ def train_model(
     output_path = model_dir / "tinai_model.json"
     with output_path.open("w", encoding="utf-8") as handle:
         json.dump(model, handle, ensure_ascii=False, separators=(",", ":"))
-    print(f"TRAINING COMPLETE: {total_words:,} words from {total_books} books.")
+    print(f"TRAINING COMPLETE: {total_words:,} words from {total_books} sources.")
     print(f"Model saved to: {output_path}")
     return output_path
 
