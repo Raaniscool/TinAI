@@ -123,10 +123,15 @@ def add_book_counts(
         seen_sentences += 1
     return seen_words, seen_sentences
 
-def train_model(root: Path, word_limit: int = BOOK_LIMIT) -> Path:
+def train_model(
+    root: Path,
+    word_limit: int = BOOK_LIMIT,
+    data_root: Path | None = None,
+) -> Path:
     manifest = load_manifest(root)
-    raw_dir = root / "data" / "raw"
-    model_dir = root / "models"
+    output_root = data_root or root
+    raw_dir = output_root / "data" / "raw"
+    model_dir = output_root / "models"
     raw_dir.mkdir(parents=True, exist_ok=True)
     model_dir.mkdir(parents=True, exist_ok=True)
 
