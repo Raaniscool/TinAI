@@ -1,4 +1,4 @@
-"""TinAI's first interactive English-generation prototype."""
+"""TinAI sentence-retrieval chat and retained word-Markov baseline."""
 from __future__ import annotations
 
 import argparse
@@ -39,8 +39,8 @@ def load_model() -> dict[str, Any]:
     with MODEL_PATH.open("r", encoding="utf-8") as handle:
         model = json.load(handle)
     if (
-        model.get("format_version") != 3
-        or model.get("model_type") != "word_fourgram_markov_with_learned_associations"
+        model.get("format_version") != 4
+        or model.get("model_type") != "sentence_retrieval_with_fourgram_markov_baseline"
         or not model.get("corpora")
     ):
         raise ValueError("This TinAI build needs a newly trained association model. Open Training and train again.")
@@ -264,7 +264,7 @@ def _is_short_conversational_prompt(prompt_tokens: list[str]) -> bool:
     return tuple(prompt_tokens) in social_phrases
 
 
-def generate_reply(
+def generate_markov_reply(
     model: dict[str, Any],
     prompt: str = "",
     genre: str = "all",
@@ -323,6 +323,154 @@ def generate_reply(
             if reply is not None:
                 return reply
     return None
+
+
+
+def _contains_token_sequence(tokens: list[str], sequence: tuple[str, ...]) -> bool:
+    if not sequence or len(sequence) > len(tokens):
+        return False
+    width = len(sequence)
+    return any(tuple(tokens[index:index + width]) == sequence
+               for index in range(len(tokens) - width + 1))
+
+
+def rank_sentence_candidates(
+    corpus_data: dict[str, Any],
+    prompt_tokens: list[str],
+    max_words: int = 48,
+) -> list[tuple[float, str]]:
+    """Rank complete learned sentences by weighted query coverage and phrase overlap."""
+    raw_sentences = corpus_data.get("sentence_index")
+    if not isinstance(raw_sentences, list) or not raw_sentences:
+        return []
+
+    prompt = [
+        token for token in prompt_tokens
+        if token not in (".", "!", "?", ",", ";", ":")
+    ]
+    if not prompt:
+        return []
+
+    # Content words carry most of the score. For short social phrases made only
+    # of function words, retain the complete phrase and require stronger coverage.
+    informative = [token for token in prompt if token not in RETRIEVAL_STOPWORDS]
+    query_terms = list(dict.fromkeys(informative or prompt))
+    if not query_terms:
+        return []
+
+    total_sentences = len(raw_sentences)
+    document_frequency = corpus_data.get("sentence_document_frequency")
+    if not isinstance(document_frequency, dict):
+        document_frequency = {}
+        for raw in raw_sentences:
+            if isinstance(raw, str):
+                terms = set(
+                    token for token in tokenize(raw)
+                    if token not in (".", "!", "?", ",", ";", ":")
+                )
+                for term in terms:
+                    document_frequency[term] = document_frequency.get(term, 0) + 1
+
+    weights = {
+        term: math.log((total_sentences + 1) /
+                       (max(0, int(document_frequency.get(term, 0))) + 1)) + 0.15
+        for term in query_terms
+    }
+    total_weight = sum(weights.values()) or 1.0
+    query_bigrams = [
+        tuple(prompt[index:index + 2])
+        for index in range(len(prompt) - 1)
+    ]
+    ranked: list[tuple[float, str]] = []
+    seen: set[str] = set()
+
+    for raw_sentence in raw_sentences:
+        if not isinstance(raw_sentence, str):
+            continue
+        sentence = " ".join(raw_sentence.split()).strip()
+        identity = sentence.casefold()
+        if not sentence or identity in seen:
+            continue
+        seen.add(identity)
+
+        tokens = tokenize(sentence)
+        lexical_tokens = [
+            token for token in tokens
+            if token not in (".", "!", "?", ",", ";", ":")
+        ]
+        if not lexical_tokens or len(lexical_tokens) > max_words:
+            continue
+        if not tokens or tokens[-1] not in (".", "!", "?"):
+            continue
+
+        sentence_terms = set(lexical_tokens)
+        matched_terms = sentence_terms.intersection(query_terms)
+        coverage = len(matched_terms) / len(query_terms)
+        if len(query_terms) > 1 and coverage < 0.55:
+            continue
+        if len(query_terms) == 1 and not matched_terms:
+            continue
+
+        weighted_coverage = (
+            sum(weights[term] for term in matched_terms) / total_weight
+        )
+        bigram_fraction = 0.0
+        if query_bigrams:
+            bigram_hits = sum(
+                _contains_token_sequence(tokens, bigram)
+                for bigram in query_bigrams
+            )
+            bigram_fraction = bigram_hits / len(query_bigrams)
+        phrase_match = float(
+            len(prompt) >= 2
+            and _contains_token_sequence(tokens, tuple(prompt))
+        )
+
+        score = (
+            0.72 * weighted_coverage
+            + 0.18 * bigram_fraction
+            + 0.10 * phrase_match
+        )
+        # Prefer the more concise complete sentence when relevance is tied.
+        score -= min(100, max(0, len(lexical_tokens) - len(prompt))) * 0.0005
+        if score >= 0.30:
+            ranked.append((score, sentence))
+
+    return sorted(ranked, key=lambda item: (-item[0], item[1].casefold()))
+
+
+def generate_reply(
+    model: dict[str, Any],
+    prompt: str = "",
+    genre: str = "all",
+    max_words: int = 48,
+) -> str | None:
+    """Return one complete training sentence that best matches the user's message."""
+    corpora = model.get("corpora")
+    if not isinstance(corpora, dict) or not corpora:
+        return None
+    if genre not in ("all", *corpora.keys()):
+        raise ValueError(f"Unknown genre: {genre}")
+
+    prompt_tokens = [
+        token for token in tokenize(prompt)
+        if token not in (".", "!", "?", ",", ";", ":")
+    ]
+    if not prompt_tokens:
+        return None
+
+    corpus_names = list(corpora) if genre == "all" else [genre]
+    candidates: list[tuple[float, str]] = []
+    for name in corpus_names:
+        candidates.extend(
+            rank_sentence_candidates(corpora[name], prompt_tokens, max_words)
+        )
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: (-item[0], item[1].casefold()))
+    return candidates[0][1]
+
 
 
 def print_model_info(model: dict[str, Any]) -> None:
