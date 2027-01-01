@@ -1,11 +1,37 @@
+import ssl
 import unittest
+import urllib.error
 from pathlib import Path
 
-from train import BOOK_LIMIT, START, SEPARATOR, add_book_counts, load_manifest, strip_gutenberg_boilerplate, tokenize
+from train import (
+    BOOK_LIMIT,
+    START,
+    SEPARATOR,
+    _SSL_CONTEXT,
+    add_book_counts,
+    is_certificate_verification_error,
+    load_manifest,
+    strip_gutenberg_boilerplate,
+    tokenize,
+)
 from tinai import generate_reply
 
 
 class CorpusTests(unittest.TestCase):
+    def test_https_context_requires_valid_certificates_and_hostnames(self):
+        self.assertEqual(_SSL_CONTEXT.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(_SSL_CONTEXT.check_hostname)
+
+    def test_certificate_error_is_detected_inside_url_error(self):
+        wrapped = urllib.error.URLError(
+            ssl.SSLCertVerificationError(
+                "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"
+            )
+        )
+        self.assertTrue(is_certificate_verification_error(wrapped))
+
+    def test_unrelated_download_error_is_not_misclassified_as_certificate_error(self):
+        self.assertFalse(is_certificate_verification_error(TimeoutError("timed out")))
     def test_manifest_has_many_distinct_corpora_and_unique_sources(self):
         manifest = load_manifest(Path(__file__).resolve().parent)
         self.assertEqual(len(manifest), 19)
