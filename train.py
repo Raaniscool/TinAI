@@ -138,10 +138,13 @@ def clean_training_text(text: str, title: str | None = None, author: str | None 
 
     output: list[str] = []
     in_contents = False
+    contents_skipped_lines = 0
     for line_number, raw_line in enumerate(text.split("\n")):
         line = raw_line.strip()
         if not line:
-            if not in_contents:
+            if in_contents and contents_skipped_lines >= 2:
+                in_contents = False
+            elif not in_contents:
                 output.append("")
             continue
 
@@ -152,9 +155,11 @@ def clean_training_text(text: str, title: str | None = None, author: str | None 
 
         if re.fullmatch(r"(?:contents|table of contents|list of illustrations)", normalized):
             in_contents = True
+            contents_skipped_lines = 0
             continue
         if in_contents:
-            # TOC entries are short; resume only when an actual prose paragraph appears.
+            contents_skipped_lines += 1
+            # A long punctuated paragraph is stronger evidence of prose than a TOC entry.
             if word_count > 18 and re.search(r"[.!?]", line):
                 in_contents = False
             else:
@@ -186,7 +191,7 @@ def sentence_sequences(
     cleaned = clean_training_text(text, title, author)
     sequences: list[list[str]] = []
     # Each sentence gets a fresh start state; transitions never cross sentence boundaries.
-    for sentence in re.split(r"(?<=[.!?])\s+", cleaned):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", cleaned):
         words = tokenize(sentence)
         if words:
             sequences.append([START, START, *words])
