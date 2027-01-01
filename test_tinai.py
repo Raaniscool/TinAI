@@ -1,10 +1,32 @@
 import unittest
+from pathlib import Path
 
-from train import START, SEPARATOR, add_book_counts, strip_gutenberg_boilerplate, tokenize
+from train import BOOK_LIMIT, START, SEPARATOR, add_book_counts, load_manifest, strip_gutenberg_boilerplate, tokenize
 from tinai import generate_reply
 
 
 class CorpusTests(unittest.TestCase):
+    def test_manifest_has_many_distinct_corpora_and_unique_sources(self):
+        manifest = load_manifest(Path(__file__).resolve().parent)
+        self.assertEqual(len(manifest), 19)
+        source_ids = [
+            book["id"]
+            for corpus in manifest.values()
+            for book in corpus["books"]
+        ]
+        self.assertEqual(len(source_ids), 47)
+        self.assertEqual(len(source_ids), len(set(source_ids)))
+        for corpus in manifest.values():
+            self.assertTrue(corpus["description"])
+            self.assertTrue(corpus["books"])
+            for book in corpus["books"]:
+                self.assertTrue(book["title"])
+                self.assertTrue(book["author"])
+                self.assertTrue(book["url"].startswith("https://www.gutenberg.org/ebooks/"))
+
+    def test_training_cap_keeps_large_model_manageable(self):
+        self.assertEqual(BOOK_LIMIT, 8_000)
+
     def test_strips_gutenberg_license_wrapper(self):
         source = (
             "*** START OF THE PROJECT GUTENBERG EBOOK TEST ***\n"
