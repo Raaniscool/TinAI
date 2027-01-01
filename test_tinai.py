@@ -1,4 +1,5 @@
 import ssl
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -9,6 +10,8 @@ from train import (
     SEPARATOR,
     _SSL_CONTEXT,
     add_book_counts,
+    build_custom_text_corpus,
+    read_local_txt,
     is_certificate_verification_error,
     load_manifest,
     strip_gutenberg_boilerplate,
@@ -32,6 +35,37 @@ class CorpusTests(unittest.TestCase):
 
     def test_unrelated_download_error_is_not_misclassified_as_certificate_error(self):
         self.assertFalse(is_certificate_verification_error(TimeoutError("timed out")))
+    def test_custom_text_corpus_learns_multiple_txt_files_and_caps_each_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "first.txt"
+            second = Path(folder) / "second.txt"
+            first.write_text("One two three four five.", encoding="utf-8")
+            second.write_text("Six seven eight nine ten.", encoding="utf-8")
+            corpus = build_custom_text_corpus([first, second], word_limit=3)
+            self.assertEqual(corpus["book_count"], 2)
+            self.assertEqual(corpus["training_words"], 6)
+            self.assertEqual(corpus["source_files"], ["first.txt", "second.txt"])
+            self.assertGreater(corpus["context_count"], 0)
+
+    def test_custom_text_corpus_deduplicates_paths_and_reads_utf16(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "unicode.txt"
+            path.write_text("Cafe and naive text.", encoding="utf-16")
+            corpus = build_custom_text_corpus([path, path])
+            self.assertEqual(corpus["book_count"], 1)
+            self.assertEqual(corpus["training_words"], 4)
+            self.assertIn("Cafe", read_local_txt(path))
+
+    def test_custom_text_corpus_rejects_non_txt_and_empty_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wrong_type = Path(folder) / "notes.md"
+            wrong_type.write_text("Some words here.", encoding="utf-8")
+            empty = Path(folder) / "empty.txt"
+            empty.write_text("123 !!!", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                build_custom_text_corpus([wrong_type])
+            with self.assertRaises(RuntimeError):
+                build_custom_text_corpus([empty])
     def test_manifest_has_many_distinct_corpora_and_unique_sources(self):
         manifest = load_manifest(Path(__file__).resolve().parent)
         self.assertEqual(len(manifest), 19)
