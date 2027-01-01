@@ -121,7 +121,7 @@ class CorpusTests(unittest.TestCase):
             for corpus in manifest.values()
             for book in corpus["books"]
         ]
-        self.assertEqual(len(source_ids), 70)
+        self.assertEqual(len(source_ids), 72)
         self.assertEqual(len(source_ids), len(set(source_ids)))
         for corpus in manifest.values():
             self.assertTrue(corpus["description"])
