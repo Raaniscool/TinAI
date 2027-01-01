@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tinai-windows-desktop-main
+  group: tinai-windows-desktop-main-txt-import
   cancel-in-progress: true
 
 jobs:
