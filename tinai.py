@@ -20,6 +20,17 @@ ROOT = app_root()
 MODEL_PATH = ROOT / "models" / "tinai_model.json"
 GENRES = ("all", "fiction", "drama", "civic_essays", "expository", "memoirs_and_life_writing", "diaries_and_journals", "letters_and_correspondence", "travel_and_exploration", "philosophy_and_ethics", "poetry", "folklore_and_fables", "nature_and_field_observation", "astronomy_and_space_science", "social_observation", "economics_and_commerce", "cooking_and_food_writing", "english_grammar_and_style", "biology_and_evolution", "historical_narrative", "custom_texts")
 
+RETRIEVAL_STOPWORDS = frozenset("""
+a an the and or but if then else when while where what which who whom whose why how
+am is are was were be been being do does did done have has had having
+i me my mine myself we us our ours ourselves you your yours yourself yourselves
+he him his himself she her hers herself it its itself they them their theirs themselves
+for from of on in into onto to at by with without about above below between through
+during before after over under around as because since so than that this these those
+there here can could may might must shall should will would please
+""".split())
+
+
 def load_model() -> dict[str, Any]:
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
@@ -86,7 +97,7 @@ def rank_association_starts(
     sentence_count = max(1, int(corpus_data.get("sentence_count", 1)))
     scores: dict[str, float] = {}
 
-    for term in set(prompt_tokens):
+    for term in set(prompt_tokens) - RETRIEVAL_STOPWORDS:
         options = associations.get(term)
         if not options:
             continue
@@ -96,8 +107,7 @@ def rank_association_starts(
         inverse_frequency = math.log(
             (sentence_count + 1) / (document_frequency + 1)
         )
-        # Very common words carry little information. This is corpus-derived weighting,
-        # not a hand-written list of intents or conversational trigger words.
+        # Stopwords were excluded above; IDF now filters other corpus-common terms.
         if inverse_frequency < 0.6:
             continue
         for prefix, count in options:
@@ -149,18 +159,23 @@ def generate_reply(
         return None
 
     if genre == "all":
-        # Retain equal-genre sampling. Learned prompt associations determine eligibility.
-        eligible = [
-            name for name, data in corpora.items()
-            if rank_association_starts(data, prompt_tokens)
-        ]
-        if not eligible:
+        # Compare actual retrieval scores instead of treating every weak match equally.
+        ranked_by_genre = {}
+        for name, data in corpora.items():
+            ranked = rank_association_starts(data, prompt_tokens)
+            if ranked:
+                ranked_by_genre[name] = ranked
+        if not ranked_by_genre:
             return None
-        selected_genre = random.choice(eligible)
+        selected_genre = max(
+            ranked_by_genre,
+            key=lambda name: ranked_by_genre[name][0][0],
+        )
+        ranked = ranked_by_genre[selected_genre]
     else:
         selected_genre = genre
+        ranked = rank_association_starts(corpora[selected_genre], prompt_tokens)
 
-    ranked = rank_association_starts(corpora[selected_genre], prompt_tokens)
     prefix = choose_association_start(ranked)
     if not prefix:
         return None
@@ -180,10 +195,10 @@ def generate_reply(
             break
         context = (context[1], token)
 
-    result = format_tokens(generated)
-    if result and result[-1] not in ".!?":
-        result += "."
-    return result
+    # Do not disguise an unfinished transition chain as a complete sentence.
+    if not generated or generated[-1] not in (".", "!", "?"):
+        return None
+    return format_tokens(generated)
 
 def print_model_info(model: dict[str, Any]) -> None:
     summary = model.get("summary", {})

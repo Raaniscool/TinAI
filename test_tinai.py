@@ -254,6 +254,84 @@ class GenerationTests(unittest.TestCase):
         ranked = rank_association_starts(corpus, ["please", "butter", "fat"])
         self.assertEqual(ranked[0][1], opening)
 
+    def test_retrieval_ignores_question_and_function_words(self):
+        corpus = {
+            "sentence_count": 100,
+            "associations": {
+                "why": [["why" + SEPARATOR + "milk", 1]],
+                "what": [["what" + SEPARATOR + "is", 1]],
+                "plants": [["plants" + SEPARATOR + "need", 1]],
+            },
+        }
+        self.assertEqual(
+            rank_association_starts(corpus, ["why", "what", "is", "the"]),
+            [],
+        )
+        ranked = rank_association_starts(corpus, ["why", "plants"])
+        self.assertEqual(ranked[0][1], "plants" + SEPARATOR + "need")
+
+    def test_all_styles_prefers_the_strongest_retrieval_match(self):
+        weak_prefix = "plants" + SEPARATOR + "are"
+        strong_prefix = "plants" + SEPARATOR + "need"
+        model = {
+            "corpora": {
+                "weak": {
+                    "sentence_count": 100,
+                    "associations": {
+                        "plants": [[weak_prefix, 1]],
+                    },
+                    "transitions": {
+                        weak_prefix: [["common", 1]],
+                        "are" + SEPARATOR + "common": [[".", 1]],
+                    },
+                },
+                "strong": {
+                    "sentence_count": 100,
+                    "associations": {
+                        "plants": [[strong_prefix, 1]],
+                        "sunlight": [[strong_prefix, 1]],
+                    },
+                    "transitions": {
+                        strong_prefix: [["sunlight", 1]],
+                        "need" + SEPARATOR + "sunlight": [[".", 1]],
+                    },
+                },
+            }
+        }
+        # The old implementation selected the first eligible corpus at random,
+        # even though the second corpus had evidence from two prompt terms.
+        with patch("tinai.random.choice", side_effect=lambda options: options[0]):
+            reply = generate_reply(model, "plants sunlight", genre="all")
+        self.assertEqual(reply, "Plants need sunlight.")
+
+    def test_generation_returns_none_when_seed_cannot_be_completed(self):
+        prefix = "hello" + SEPARATOR + "there"
+        model = {
+            "corpora": {
+                "fiction": {
+                    "sentence_count": 10,
+                    "associations": {"hello": [[prefix, 1]]},
+                    "transitions": {},
+                }
+            }
+        }
+        self.assertIsNone(generate_reply(model, "hello", genre="fiction"))
+
+    def test_generation_returns_none_when_transition_chain_stops_mid_sentence(self):
+        prefix = "hello" + SEPARATOR + "there"
+        model = {
+            "corpora": {
+                "fiction": {
+                    "sentence_count": 10,
+                    "associations": {"hello": [[prefix, 1]]},
+                    "transitions": {
+                        prefix: [["are", 1]],
+                    },
+                }
+            }
+        }
+        self.assertIsNone(generate_reply(model, "hello", genre="fiction"))
+
     def test_unknown_prompt_does_not_fall_back_to_a_random_sentence(self):
         toy_model = {
             "corpora": {
