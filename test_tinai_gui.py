@@ -83,6 +83,52 @@ class DesktopAppTests(unittest.TestCase):
                 self.assertEqual(loaded, model)
                 self.assertEqual(json.loads(local_path.read_text(encoding="utf-8")), model)
 
+    def test_custom_txt_corpus_survives_a_builtin_library_update(self):
+        manifest = load_manifest(resource_root())
+        bundled = {
+            "format_version": 3,
+            "model_type": "word_fourgram_markov_with_learned_associations",
+            "corpora": {"fiction": {"associations": {}, "transitions_4gram": {}}},
+            "summary": {
+                "books": 78,
+                "training_words": 1000,
+                "genres": 1,
+                "book_ids": expected_book_ids(),
+                "library_fingerprint": manifest_fingerprint(manifest),
+                "pretrained": True,
+            },
+        }
+        custom = {
+            "description": "User TXT corpus",
+            "book_count": 1,
+            "training_words": 25,
+            "source_files": ["my-notes.txt"],
+            "associations": {"hello": [["hello\u241fthere\u241ffriend", 1]]},
+            "transitions_4gram": {"hello\u241fthere\u241ffriend": [[".", 1]]},
+        }
+        stale_local = {
+            "format_version": 3,
+            "model_type": "word_fourgram_markov_with_learned_associations",
+            "corpora": {"custom_texts": custom},
+            "summary": {"book_ids": [1], "library_fingerprint": "old-library"},
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            bundle_root = Path(folder) / "bundle"
+            (bundle_root / "models").mkdir(parents=True)
+            (bundle_root / "corpora.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (bundle_root / "models" / "tinai_model.json").write_text(json.dumps(bundled), encoding="utf-8")
+            local_path = Path(folder) / "local" / "tinai_model.json"
+            local_path.parent.mkdir(parents=True)
+            local_path.write_text(json.dumps(stale_local), encoding="utf-8")
+            with patch("tinai_gui.RESOURCE_ROOT", bundle_root), patch("tinai_gui.MODEL_PATH", local_path):
+                loaded = load_saved_model()
+            self.assertEqual(loaded["corpora"]["custom_texts"], custom)
+            self.assertEqual(loaded["summary"]["custom_text_files"], ["my-notes.txt"])
+            self.assertEqual(loaded["summary"]["custom_text_training_words"], 25)
+            self.assertEqual(loaded["summary"]["training_words"], 1025)
+            saved = json.loads(local_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["corpora"]["custom_texts"], custom)
+
     def test_no_reply_is_explained_in_chat_instead_of_being_silent(self):
         app = object.__new__(TinAIApp)
         app.prompt_var = MagicMock()
