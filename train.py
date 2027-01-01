@@ -314,7 +314,7 @@ def train_model(
             for details in manifest.values()
             for book in details["books"]
         ),
-        "source": "Project Gutenberg original plain-text ebooks",
+        "source": ("Project Gutenberg original plain-text ebooks + user-selected local TXT files" if custom_corpus else "Project Gutenberg original plain-text ebooks"),
     }
 
     output_path = model_dir / "tinai_model.json"
