@@ -375,5 +375,153 @@
         "url": "https://www.gutenberg.org/ebooks/7131"
       }
     ]
+  },
+  "humorous_conversation": {
+    "description": "Humorous conversational writing, comic exchanges, fictional letters, and social banter. Adds everyday turn-taking, informal reactions, jokes, interruptions, and more natural spoken phrasing.",
+    "books": [
+      {
+        "id": 18207,
+        "title": "Coffee and Repartee",
+        "author": "John Kendrick Bangs",
+        "url": "https://www.gutenberg.org/ebooks/18207"
+      },
+      {
+        "id": 18881,
+        "title": "The Idiot",
+        "author": "John Kendrick Bangs",
+        "url": "https://www.gutenberg.org/ebooks/18881"
+      },
+      {
+        "id": 2353,
+        "title": "Tea-Table Talk",
+        "author": "Jerome K. Jerome",
+        "url": "https://www.gutenberg.org/ebooks/2353"
+      },
+      {
+        "id": 1920,
+        "title": "Billy Baxter's Letters",
+        "author": "William J. Kountz, Jr.",
+        "url": "https://www.gutenberg.org/ebooks/1920"
+      },
+      {
+        "id": 1991,
+        "title": "Old Friends: Essays in Epistolary Parody",
+        "author": "Andrew Lang",
+        "url": "https://www.gutenberg.org/ebooks/1991"
+      },
+      {
+        "id": 10125,
+        "title": "The Best Letters of Charles Lamb",
+        "author": "Charles Lamb; edited by Edward Gilpin Johnson",
+        "url": "https://www.gutenberg.org/ebooks/10125"
+      },
+      {
+        "id": 580,
+        "title": "The Pickwick Papers",
+        "author": "Charles Dickens",
+        "url": "https://www.gutenberg.org/ebooks/580"
+      }
+    ]
+  },
+  "everyday_adventure_fiction": {
+    "description": "Accessible, character-driven fiction, coming-of-age stories, family life, friendship, and adventure. Adds simpler dialogue, everyday interactions, varied narrative voices, and a broader range of sentence patterns.",
+    "books": [
+      {
+        "id": 74,
+        "title": "The Adventures of Tom Sawyer, Complete",
+        "author": "Mark Twain",
+        "url": "https://www.gutenberg.org/ebooks/74"
+      },
+      {
+        "id": 45,
+        "title": "Anne of Green Gables",
+        "author": "L. M. Montgomery",
+        "url": "https://www.gutenberg.org/ebooks/45"
+      },
+      {
+        "id": 16,
+        "title": "Peter Pan: Peter and Wendy",
+        "author": "J. M. Barrie",
+        "url": "https://www.gutenberg.org/ebooks/16"
+      },
+      {
+        "id": 289,
+        "title": "The Wind in the Willows",
+        "author": "Kenneth Grahame",
+        "url": "https://www.gutenberg.org/ebooks/289"
+      },
+      {
+        "id": 146,
+        "title": "A Little Princess",
+        "author": "Frances Hodgson Burnett",
+        "url": "https://www.gutenberg.org/ebooks/146"
+      },
+      {
+        "id": 17396,
+        "title": "The Secret Garden",
+        "author": "Frances Hodgson Burnett",
+        "url": "https://www.gutenberg.org/ebooks/17396"
+      },
+      {
+        "id": 271,
+        "title": "Black Beauty: The Autobiography of a Horse",
+        "author": "Anna Sewell",
+        "url": "https://www.gutenberg.org/ebooks/271"
+      },
+      {
+        "id": 236,
+        "title": "The Jungle Book",
+        "author": "Rudyard Kipling",
+        "url": "https://www.gutenberg.org/ebooks/236"
+      },
+      {
+        "id": 120,
+        "title": "Treasure Island",
+        "author": "Robert Louis Stevenson",
+        "url": "https://www.gutenberg.org/ebooks/120"
+      },
+      {
+        "id": 308,
+        "title": "Three Men in a Boat (To Say Nothing of the Dog)",
+        "author": "Jerome K. Jerome",
+        "url": "https://www.gutenberg.org/ebooks/308"
+      },
+      {
+        "id": 46,
+        "title": "A Christmas Carol",
+        "author": "Charles Dickens",
+        "url": "https://www.gutenberg.org/ebooks/46"
+      },
+      {
+        "id": 12,
+        "title": "Through the Looking-Glass",
+        "author": "Lewis Carroll",
+        "url": "https://www.gutenberg.org/ebooks/12"
+      },
+      {
+        "id": 1874,
+        "title": "The Railway Children",
+        "author": "E. Nesbit",
+        "url": "https://www.gutenberg.org/ebooks/1874"
+      },
+      {
+        "id": 215,
+        "title": "The Call of the Wild",
+        "author": "Jack London",
+        "url": "https://www.gutenberg.org/ebooks/215"
+      },
+      {
+        "id": 1448,
+        "title": "Heidi",
+        "author": "Johanna Spyri; translated into English",
+        "url": "https://www.gutenberg.org/ebooks/1448"
+      },
+      {
+        "id": 55,
+        "title": "The Wonderful Wizard of Oz",
+        "author": "L. Frank Baum",
+        "url": "https://www.gutenberg.org/ebooks/55"
+      }
+    ]
   }
 }
