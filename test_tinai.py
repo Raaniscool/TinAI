@@ -414,7 +414,7 @@ class GenerationTests(unittest.TestCase):
         self.assertIn(SEPARATOR.join(["hello", ",", "old"]), fourgram)
         self.assertIn(SEPARATOR.join([",", "old", "chap"]), fourgram)
         self.assertEqual(
-            fourgram[SEPARATOR.join([",", "old", "chap"])][0][0],
+            fourgram[SEPARATOR.join([",", "old", "chap"])].get(".", 0),
             ".",
         )
 

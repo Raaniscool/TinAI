@@ -232,14 +232,14 @@ def add_book_counts(
         # Count lexical words, not punctuation, toward the per-book cap.
         kept_tokens = 0
         kept_words = 0
-        for token in sequence[2:]:
+        for token in sequence[3:]:
             if token not in PUNCTUATION and kept_words >= remaining:
                 break
             kept_tokens += 1
             if token not in PUNCTUATION:
                 kept_words += 1
 
-        sequence = sequence[: 2 + kept_tokens]
+        sequence = sequence[: 3 + kept_tokens]
         if kept_words == 0:
             continue
         tokens = sequence[3:]
@@ -434,7 +434,7 @@ def train_model(
         }
         total_words += genre_words
         total_books += genre_books
-        print(f"  genre total: {genre_words:,} words; {len(compact):,} contexts\n")
+        print(f"  genre total: {genre_words:,} words; {len(compact_4gram):,} contexts\n")
 
     custom_file_count = 0
     custom_word_count = 0
