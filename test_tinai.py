@@ -95,8 +95,19 @@ class CorpusTests(unittest.TestCase):
                 model_path = train_model(root, data_root=data_root, extra_text_paths=[custom])
 
             model = json.loads(model_path.read_text(encoding="utf-8"))
+            self.assertEqual(model["format_version"], 2)
+            self.assertEqual(
+                model["model_type"],
+                "word_trigram_markov_with_learned_associations",
+            )
             self.assertIn("fiction", model["corpora"])
             self.assertIn("custom_texts", model["corpora"])
+            self.assertGreater(
+                model["corpora"]["custom_texts"]["association_count"], 0
+            )
+            self.assertGreater(
+                model["corpora"]["custom_texts"]["sentence_count"], 0
+            )
             self.assertEqual(model["summary"]["books"], 2)
             self.assertEqual(model["summary"]["gutenberg_books"], 1)
             self.assertEqual(model["summary"]["custom_text_files"], ["my_notes.txt"])
@@ -171,7 +182,7 @@ class CorpusTests(unittest.TestCase):
         self.assertGreater(words, 0)
         starts = {prefix for prefix, _ in associations["butter"].most_common()}
         self.assertIn("butter" + SEPARATOR + "contains", starts)
-        self.assertIn("Cream" .lower() + SEPARATOR + "is", starts)
+        self.assertIn("cream" + SEPARATOR + "is", starts)
 
 
     def test_tokenizer_keeps_sentence_punctuation(self):
