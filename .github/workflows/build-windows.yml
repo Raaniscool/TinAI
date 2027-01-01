@@ -25,13 +25,13 @@ jobs:
           python-version: "3.12"
 
       - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
+        run: python -m pip install --upgrade pip pyinstaller truststore
 
       - name: Run unit tests
         run: python -m unittest -v
 
       - name: Build TinAI desktop executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --add-data "corpora.json;." tinai_gui.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --collect-all truststore --add-data "corpora.json;." tinai_gui.py
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
