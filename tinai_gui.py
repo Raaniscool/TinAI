@@ -12,14 +12,29 @@ from tkinter import messagebox, ttk
 from typing import Any, Callable
 
 from tinai import generate_reply
-from train import train_model
+from train import BOOK_LIMIT, load_manifest, train_model
 
 GENRES = {
     "All styles": "all",
     "Narrative fiction": "fiction",
     "Drama and dialogue": "drama",
     "Civic essays": "civic_essays",
-    "Expository writing": "expository",
+    "General exposition": "expository",
+    "Memoirs and life stories": "memoirs_and_life_writing",
+    "Diaries and journals": "diaries_and_journals",
+    "Letters and correspondence": "letters_and_correspondence",
+    "Travel and exploration": "travel_and_exploration",
+    "Philosophy and ethics": "philosophy_and_ethics",
+    "Poetry": "poetry",
+    "Folklore and fables": "folklore_and_fables",
+    "Nature and field notes": "nature_and_field_observation",
+    "Astronomy and space science": "astronomy_and_space_science",
+    "Social observation": "social_observation",
+    "Economics and commerce": "economics_and_commerce",
+    "Cooking and food writing": "cooking_and_food_writing",
+    "English grammar and style": "english_grammar_and_style",
+    "Biology and evolution": "biology_and_evolution",
+    "Historical narrative": "historical_narrative"
 }
 
 def resource_root() -> Path:
@@ -147,7 +162,7 @@ class TinAIApp(tk.Tk):
             textvariable=self.genre_name,
             values=list(GENRES.keys()),
             state="readonly",
-            width=22,
+            width=32,
         )
         self.genre_picker.pack(side="right")
 
@@ -218,9 +233,14 @@ class TinAIApp(tk.Tk):
     def start_training(self) -> None:
         if self.training:
             return
+        manifest = load_manifest(RESOURCE_ROOT)
+        source_count = sum(len(details["books"]) for details in manifest.values())
+        corpus_count = len(manifest)
         start = messagebox.askyesno(
             "Train TinAI",
-            "TinAI will download the nine selected human-authored texts and train locally. "
+            f"TinAI will download {source_count} human-authored source books across "
+            f"{corpus_count} distinct corpora and train locally. Each book is capped "
+            f"at {BOOK_LIMIT:,} training words to balance the collection. "
             "The first training run requires internet access. Continue?",
         )
         if not start:
