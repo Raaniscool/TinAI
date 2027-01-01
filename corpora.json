@@ -63,7 +63,7 @@
     ]
   },
   "expository": {
-    "description": "General expository prose and educational dialogue. Adds definitions, question-led teaching, step-by-step explanations, everyday examples, and structured descriptions.",
+    "description": "General expository prose and educational dialogue. Adds definitions, question-led teaching, step-by-step explanations, everyday examples, descriptions of schools and communities, and accessible histories of technology.",
     "books": [
       {
         "id": 754,
@@ -82,6 +82,18 @@
         "title": "Conversations on Natural Philosophy, in which the Elements of that Science are Familiarly Explained",
         "author": "Jane Marcet",
         "url": "https://www.gutenberg.org/ebooks/36691"
+      },
+      {
+        "id": 22911,
+        "title": "Where We Live",
+        "author": "Emilie Van Beil Jacobs",
+        "url": "https://www.gutenberg.org/ebooks/22911"
+      },
+      {
+        "id": 37609,
+        "title": "The Story of Great Inventions",
+        "author": "Elmer Ellsworth Burns",
+        "url": "https://www.gutenberg.org/ebooks/37609"
       }
     ]
   },
@@ -247,7 +259,7 @@
     ]
   },
   "nature_and_field_observation": {
-    "description": "Nature writing, field observation, and accessible science lectures. Adds sensory description, careful observation, seasonal language, explanations of natural processes, and accounts of plants, animals, and landscapes.",
+    "description": "Nature writing, field observation, accessible science lectures, and elementary home geography. Adds sensory description, observation of weather and water, landforms, plants and animals, seasonal language, and question-led explanations of natural processes.",
     "books": [
       {
         "id": 1408,
@@ -278,6 +290,12 @@
         "title": "The Fairy-Land of Science",
         "author": "Arabella B. Buckley",
         "url": "https://www.gutenberg.org/ebooks/5726"
+      },
+      {
+        "id": 12228,
+        "title": "Home Geography for Primary Grades",
+        "author": "C. C. Long",
+        "url": "https://www.gutenberg.org/ebooks/12228"
       }
     ]
   },
