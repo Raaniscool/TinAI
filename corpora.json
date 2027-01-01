@@ -1,6 +1,6 @@
 {
   "fiction": {
-    "description": "Narrative fiction: novels and short stories. Adds narration, descriptions, character actions, and everyday exchanges.",
+    "description": "Narrative fiction: novels and short stories. Adds narration, character actions, scene changes, descriptions, and dialogue embedded in stories.",
     "books": [
       {
         "id": 11,
@@ -23,18 +23,30 @@
     ]
   },
   "drama": {
-    "description": "Plays and staged dialogue. Adds turn-taking, questions, commands, replies, and expressive speech.",
+    "description": "Stage plays and dramatic dialogue. Adds turn-taking, spoken questions, replies, interruptions, stage directions, wit, and expressive speech.",
     "books": [
       {
         "id": 100,
         "title": "The Complete Works of William Shakespeare",
         "author": "William Shakespeare",
         "url": "https://www.gutenberg.org/ebooks/100"
+      },
+      {
+        "id": 844,
+        "title": "The Importance of Being Earnest: A Trivial Comedy for Serious People",
+        "author": "Oscar Wilde",
+        "url": "https://www.gutenberg.org/ebooks/844"
+      },
+      {
+        "id": 2542,
+        "title": "A Doll's House: A Play",
+        "author": "Henrik Ibsen; English translation by R. Farquharson Sharp",
+        "url": "https://www.gutenberg.org/ebooks/2542"
       }
     ]
   },
   "civic_essays": {
-    "description": "Arguments, essays, and persuasive prose. Adds explanations, claims, reasons, transitions, and formal vocabulary.",
+    "description": "Civic argument and persuasive essays. Adds claims, reasons, counterarguments, transitions, and formal public language.",
     "books": [
       {
         "id": 18,
@@ -51,7 +63,7 @@
     ]
   },
   "expository": {
-    "description": "History, science, and language instruction. Adds factual exposition, definitions, descriptions, and explanatory structures.",
+    "description": "General expository prose. Adds historical explanation, scientific discussion, definitions, and structured descriptions.",
     "books": [
       {
         "id": 754,
@@ -61,15 +73,306 @@
       },
       {
         "id": 2929,
-        "title": "The Origin of Species (review by Thomas Henry Huxley)",
+        "title": "The Origin of Species (review from The Westminster Review)",
         "author": "Thomas Henry Huxley",
         "url": "https://www.gutenberg.org/ebooks/2929"
+      }
+    ]
+  },
+  "memoirs_and_life_writing": {
+    "description": "First-person life stories and memoirs. Adds personal chronology, recollection, reflection, family references, and autobiographical narration.",
+    "books": [
+      {
+        "id": 148,
+        "title": "The Autobiography of Benjamin Franklin",
+        "author": "Benjamin Franklin",
+        "url": "https://www.gutenberg.org/ebooks/148"
+      },
+      {
+        "id": 23,
+        "title": "Narrative of the Life of Frederick Douglass, an American Slave",
+        "author": "Frederick Douglass",
+        "url": "https://www.gutenberg.org/ebooks/23"
+      },
+      {
+        "id": 2397,
+        "title": "The Story of My Life",
+        "author": "Helen Keller; with contributions by John Albert Macy and Anne Sullivan",
+        "url": "https://www.gutenberg.org/ebooks/2397"
+      }
+    ]
+  },
+  "diaries_and_journals": {
+    "description": "Daily records and personal journals. Adds dated entries, ordinary routines, observations, first-person reactions, and conversational asides.",
+    "books": [
+      {
+        "id": 4200,
+        "title": "The Diary of Samuel Pepys — Complete",
+        "author": "Samuel Pepys",
+        "url": "https://www.gutenberg.org/ebooks/4200"
+      },
+      {
+        "id": 6018,
+        "title": "The Journal of a Tour to the Hebrides with Samuel Johnson, LL.D.",
+        "author": "James Boswell",
+        "url": "https://www.gutenberg.org/ebooks/6018"
+      }
+    ]
+  },
+  "letters_and_correspondence": {
+    "description": "Letters and epistolary travel writing. Adds direct address, greetings, personal explanations, updates, and reader-focused prose.",
+    "books": [
+      {
+        "id": 3529,
+        "title": "Letters Written During a Short Residence in Sweden, Norway, and Denmark",
+        "author": "Mary Wollstonecraft",
+        "url": "https://www.gutenberg.org/ebooks/3529"
+      },
+      {
+        "id": 12089,
+        "title": "Letters of Travel (1892–1913)",
+        "author": "Rudyard Kipling",
+        "url": "https://www.gutenberg.org/ebooks/12089"
+      },
+      {
+        "id": 11013,
+        "title": "Letters of a Traveller; Or, Notes of Things Seen in Europe and America",
+        "author": "William Cullen Bryant",
+        "url": "https://www.gutenberg.org/ebooks/11013"
+      }
+    ]
+  },
+  "travel_and_exploration": {
+    "description": "Travel narratives and place-based observation. Adds descriptions of journeys, geography, customs, encounters, and movement between places.",
+    "books": [
+      {
+        "id": 23137,
+        "title": "Diary in America, Series One",
+        "author": "Frederick Marryat",
+        "url": "https://www.gutenberg.org/ebooks/23137"
+      },
+      {
+        "id": 23138,
+        "title": "Diary in America, Series Two",
+        "author": "Frederick Marryat",
+        "url": "https://www.gutenberg.org/ebooks/23138"
+      },
+      {
+        "id": 627,
+        "title": "Essays of Travel",
+        "author": "Robert Louis Stevenson",
+        "url": "https://www.gutenberg.org/ebooks/627"
+      }
+    ]
+  },
+  "philosophy_and_ethics": {
+    "description": "Philosophical dialogue and ethical reflection. Adds abstract reasoning, definitions, thought experiments, questions, and reflective argument.",
+    "books": [
+      {
+        "id": 55201,
+        "title": "The Republic of Plato",
+        "author": "Plato; translated by Benjamin Jowett",
+        "url": "https://www.gutenberg.org/ebooks/55201"
+      },
+      {
+        "id": 2680,
+        "title": "Meditations",
+        "author": "Marcus Aurelius",
+        "url": "https://www.gutenberg.org/ebooks/2680"
+      },
+      {
+        "id": 45109,
+        "title": "The Enchiridion",
+        "author": "Epictetus; translated by Thomas Wentworth Higginson",
+        "url": "https://www.gutenberg.org/ebooks/45109"
+      }
+    ]
+  },
+  "poetry": {
+    "description": "Poetry and verse. Adds rhythm-shaped phrasing, figurative language, compressed expression, varied line structures, and poetic diction.",
+    "books": [
+      {
+        "id": 1322,
+        "title": "Leaves of Grass",
+        "author": "Walt Whitman",
+        "url": "https://www.gutenberg.org/ebooks/1322"
+      },
+      {
+        "id": 12242,
+        "title": "Poems by Emily Dickinson, Three Series, Complete",
+        "author": "Emily Dickinson",
+        "url": "https://www.gutenberg.org/ebooks/12242"
+      },
+      {
+        "id": 18338,
+        "title": "The Complete Poems of Paul Laurence Dunbar",
+        "author": "Paul Laurence Dunbar",
+        "url": "https://www.gutenberg.org/ebooks/18338"
+      }
+    ]
+  },
+  "folklore_and_fables": {
+    "description": "Folktales, fairy tales, fables, and mythology. Adds short story arcs, repeated patterns, moral conclusions, dialogue, and traditional storytelling.",
+    "books": [
+      {
+        "id": 52521,
+        "title": "Grimm's Fairy Tales",
+        "author": "Jacob Grimm and Wilhelm Grimm",
+        "url": "https://www.gutenberg.org/ebooks/52521"
+      },
+      {
+        "id": 1597,
+        "title": "Andersen's Fairy Tales",
+        "author": "Hans Christian Andersen; translated into English",
+        "url": "https://www.gutenberg.org/ebooks/1597"
+      },
+      {
+        "id": 28,
+        "title": "The Fables of Aesop",
+        "author": "Aesop; selected and retold by Joseph Jacobs",
+        "url": "https://www.gutenberg.org/ebooks/28"
+      },
+      {
+        "id": 4928,
+        "title": "Bulfinch's Mythology",
+        "author": "Thomas Bulfinch",
+        "url": "https://www.gutenberg.org/ebooks/4928"
+      }
+    ]
+  },
+  "nature_and_field_observation": {
+    "description": "Nature writing and field observation. Adds sensory description, careful observation, seasonal language, and accounts of plants, animals, and landscapes.",
+    "books": [
+      {
+        "id": 1408,
+        "title": "The Natural History of Selborne",
+        "author": "Gilbert White",
+        "url": "https://www.gutenberg.org/ebooks/1408"
+      },
+      {
+        "id": 205,
+        "title": "Walden, and On The Duty Of Civil Disobedience",
+        "author": "Henry David Thoreau",
+        "url": "https://www.gutenberg.org/ebooks/205"
+      },
+      {
+        "id": 944,
+        "title": "The Voyage of the Beagle",
+        "author": "Charles Darwin",
+        "url": "https://www.gutenberg.org/ebooks/944"
+      }
+    ]
+  },
+  "astronomy_and_space_science": {
+    "description": "Popular astronomy and science explanation. Adds technical vocabulary, explanation of natural phenomena, comparison, and accessible scientific prose.",
+    "books": [
+      {
+        "id": 25267,
+        "title": "Astronomy for Amateurs",
+        "author": "Camille Flammarion; translated by Frances A. Welby",
+        "url": "https://www.gutenberg.org/ebooks/25267"
+      },
+      {
+        "id": 27378,
+        "title": "The Story of the Heavens",
+        "author": "Robert S. Ball",
+        "url": "https://www.gutenberg.org/ebooks/27378"
+      }
+    ]
+  },
+  "social_observation": {
+    "description": "Social analysis and observation of communities. Adds descriptive reporting, social critique, personal testimony, and discussion of institutions and everyday conditions.",
+    "books": [
+      {
+        "id": 408,
+        "title": "The Souls of Black Folk",
+        "author": "W. E. B. Du Bois",
+        "url": "https://www.gutenberg.org/ebooks/408"
+      },
+      {
+        "id": 45502,
+        "title": "How the Other Half Lives: Studies Among the Tenements of New York",
+        "author": "Jacob A. Riis",
+        "url": "https://www.gutenberg.org/ebooks/45502"
+      }
+    ]
+  },
+  "economics_and_commerce": {
+    "description": "Economic writing and political economy. Adds formal definitions, explanations of production and trade, analytical comparisons, and abstract nonfiction prose.",
+    "books": [
+      {
+        "id": 3300,
+        "title": "An Inquiry into the Nature and Causes of the Wealth of Nations",
+        "author": "Adam Smith",
+        "url": "https://www.gutenberg.org/ebooks/3300"
+      },
+      {
+        "id": 30107,
+        "title": "Principles of Political Economy",
+        "author": "John Stuart Mill",
+        "url": "https://www.gutenberg.org/ebooks/30107"
+      }
+    ]
+  },
+  "cooking_and_food_writing": {
+    "description": "Cookery and food instruction. Adds procedural language, ingredient names, quantities, sequencing, and practical explanatory prose.",
+    "books": [
+      {
+        "id": 65061,
+        "title": "The Boston Cooking-School Cook Book",
+        "author": "Fannie Merritt Farmer",
+        "url": "https://www.gutenberg.org/ebooks/65061"
+      }
+    ]
+  },
+  "english_grammar_and_style": {
+    "description": "English grammar and writing instruction. Adds sentence structure, punctuation terminology, usage explanations, and editorial language.",
+    "books": [
+      {
+        "id": 14070,
+        "title": "English Grammar in Familiar Lectures",
+        "author": "Samuel Kirkham",
+        "url": "https://www.gutenberg.org/ebooks/14070"
       },
       {
         "id": 37134,
         "title": "The Elements of Style",
         "author": "William Strunk",
         "url": "https://www.gutenberg.org/ebooks/37134"
+      }
+    ]
+  },
+  "biology_and_evolution": {
+    "description": "Biology and evolutionary science. Adds scientific argument, observation, classification, comparison, and specialist explanatory vocabulary.",
+    "books": [
+      {
+        "id": 2009,
+        "title": "The Origin of Species by Means of Natural Selection (Sixth Edition)",
+        "author": "Charles Darwin",
+        "url": "https://www.gutenberg.org/ebooks/2009"
+      },
+      {
+        "id": 2300,
+        "title": "The Descent of Man, and Selection in Relation to Sex",
+        "author": "Charles Darwin",
+        "url": "https://www.gutenberg.org/ebooks/2300"
+      }
+    ]
+  },
+  "historical_narrative": {
+    "description": "Historical narrative and historical analysis. Adds chronology, accounts of past societies, cause-and-effect explanations, and historical description.",
+    "books": [
+      {
+        "id": 7142,
+        "title": "The History of the Peloponnesian War",
+        "author": "Thucydides; translated by Richard Crawley",
+        "url": "https://www.gutenberg.org/ebooks/7142"
+      },
+      {
+        "id": 7131,
+        "title": "The History of the United States from 1492 to 1910, Volume 1",
+        "author": "Julian Hawthorne",
+        "url": "https://www.gutenberg.org/ebooks/7131"
       }
     ]
   }
