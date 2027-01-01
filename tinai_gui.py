@@ -1070,6 +1070,12 @@ class TinAIApp(tk.Tk):
     def check_for_updates(self) -> None:
         if self.update_in_progress:
             return
+        if self.training:
+            messagebox.showwarning(
+                "Training in progress",
+                "Wait for training to finish before installing a TinAI update.",
+            )
+            return
         if not getattr(sys, "frozen", False) or sys.platform != "win32":
             messagebox.showinfo(
                 "TinAI updates",
