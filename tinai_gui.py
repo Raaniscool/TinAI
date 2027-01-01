@@ -35,6 +35,8 @@ GENRES = {
     "English grammar and style": "english_grammar_and_style",
     "Biology and evolution": "biology_and_evolution",
     "Historical narrative": "historical_narrative",
+    "Humorous conversation": "humorous_conversation",
+    "Everyday and adventure fiction": "everyday_adventure_fiction",
     "My TXT documents": "custom_texts",
 }
 GENRE_LABELS = {value: label for label, value in GENRES.items()}
