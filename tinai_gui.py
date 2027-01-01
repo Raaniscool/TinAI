@@ -647,15 +647,18 @@ class TinAIApp(tk.Tk):
         if self.model:
             summary = self.model.get("summary", {})
             if model_matches_current_library(self.model):
-                self.status_var.set(f"Model ready | {summary.get('books', 0)} books | {summary.get('training_words', 0):,} words")
+                self.status_var.set(f"Model ready | {summary.get('books', 0)} sources | {summary.get('training_words', 0):,} words")
+                self.corpus_count_var.set(str(len(self.model.get("corpora", {}))))
                 self.model_status_var.set("Current corpus library")
                 self.training_status_var.set("Saved model is ready. Retrain any time to refresh it.")
             else:
                 self.status_var.set("Model update available")
+                self.corpus_count_var.set(str(len(self.model.get("corpora", {}))))
                 self.model_status_var.set("Older corpus library - retraining recommended")
                 self.training_status_var.set("An updated corpus library is available. Retrain to use all sources.")
         else:
             self.status_var.set("No trained model yet")
+            self.corpus_count_var.set(str(len(self.corpus_descriptions)))
             self.model_status_var.set("Not trained yet")
             self.training_status_var.set("Ready to train")
         self.refresh_model_info()
@@ -776,9 +779,9 @@ class TinAIApp(tk.Tk):
         if self.confirm_training_var.get():
             if not messagebox.askyesno(
                 "Train TinAI",
-                f"TinAI will process {self.training_total} human-authored books across "
-                f"{len(self.corpus_descriptions)} built-in corpora plus {len(self.custom_txt_sources)} selected TXT files. "
-                f"Each source is capped at {BOOK_LIMIT:,} training words. The first built-in library run needs internet access. Start?",
+                f"TinAI will process {len(expected_book_ids())} built-in books across "
+                f"{len(self.corpus_descriptions)} built-in corpora, plus {len(self.custom_txt_sources)} selected TXT files. "
+                f"Each source is capped at {BOOK_LIMIT:,} training words. First-time built-in library training needs internet access. Start?",
             ):
                 return
         self.training = True
@@ -790,7 +793,7 @@ class TinAIApp(tk.Tk):
         self.browse_custom_sources_button.configure(state="disabled")
         self.remove_custom_sources_button.configure(state="disabled")
         self.clear_custom_sources_button.configure(state="disabled")
-        self.training_status_var.set(f"Training started | 0 / {self.training_total} books")
+        self.training_status_var.set(f"Training started | 0 / {self.training_total} sources")
         self.status_var.set("Training in progress")
         self._write_training_log("\n=== New training run ===\n")
         self.notebook.select(self.training_tab)
@@ -839,6 +842,9 @@ class TinAIApp(tk.Tk):
                     self.training = False
                     self.train_button.configure(state="normal")
                     self.send_button.configure(state="normal")
+                    self.browse_custom_sources_button.configure(state="normal")
+                    self.remove_custom_sources_button.configure(state="normal")
+                    self.clear_custom_sources_button.configure(state="normal")
                     self.training_status_var.set("Training failed - see log for details")
                     self.status_var.set("Training failed")
                     self._write_training_log(f"\nTRAINING ERROR: {value}\n")
@@ -998,6 +1004,7 @@ class TinAIApp(tk.Tk):
                 f"Source books recorded in model: {len(source_ids)}\n"
                 f"Custom TXT files: {len(summary.get('custom_text_files', []))}\n"
                 f"Custom TXT training words: {summary.get('custom_text_training_words', 0):,}\n"
+                f"Custom TXT source names: {', '.join(summary.get('custom_text_files', [])) or 'None'}\n"
                 f"Current library: {len(self.corpus_descriptions)} corpora / {self.training_total} books\n"
                 f"Model file: {MODEL_PATH}\n"
                 "\nCorpus breakdown:\n"
