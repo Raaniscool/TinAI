@@ -1,4 +1,4 @@
-name: Build Windows executable
+name: Build TinAI Windows Desktop App
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tinai-windows-${{ github.ref }}
+  group: tinai-windows-desktop-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,18 +24,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run unit tests
-        run: python -m unittest -v
-
       - name: Install PyInstaller
         run: python -m pip install --upgrade pip pyinstaller
 
-      - name: Build TinAI.exe
-        run: pyinstaller --noconfirm --clean --onefile --name TinAI tinai.py
+      - name: Run unit tests
+        run: python -m unittest -v
 
-      - name: Upload executable
+      - name: Build TinAI desktop executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --add-data "corpora.json;." tinai_gui.py
+
+      - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: TinAI-Windows
+          name: TinAI-Windows-Desktop
           path: dist/TinAI.exe
           if-no-files-found: error
+          retention-days: 30
