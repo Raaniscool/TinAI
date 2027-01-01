@@ -28,7 +28,16 @@ class DesktopAppTests(unittest.TestCase):
         ids = expected_book_ids()
         self.assertEqual(len(ids), 70)
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertTrue(model_matches_current_library({"summary": {"book_ids": ids}}))
+        current_model = {
+            "format_version": 2,
+            "model_type": "word_trigram_markov_with_learned_associations",
+            "summary": {"book_ids": ids},
+        }
+        self.assertTrue(model_matches_current_library(current_model))
+        self.assertFalse(model_matches_current_library({"summary": {"book_ids": ids}}))
+        self.assertFalse(model_matches_current_library({
+            **current_model, "format_version": 1
+        }))
         self.assertFalse(model_matches_current_library({"summary": {"book_ids": []}}))
 
     def test_settings_round_trip(self):
