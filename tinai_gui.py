@@ -54,6 +54,18 @@ RESOURCE_ROOT = resource_root()
 DATA_ROOT = user_data_root()
 MODEL_PATH = DATA_ROOT / "models" / "tinai_model.json"
 
+def expected_book_ids() -> list[int]:
+    manifest = load_manifest(RESOURCE_ROOT)
+    return sorted(
+        int(book["id"])
+        for details in manifest.values()
+        for book in details["books"]
+    )
+
+def model_matches_current_library(model: dict[str, Any]) -> bool:
+    saved_ids = model.get("summary", {}).get("book_ids", [])
+    return saved_ids == expected_book_ids()
+
 def load_saved_model() -> dict[str, Any] | None:
     if not MODEL_PATH.is_file():
         return None
@@ -222,11 +234,22 @@ class TinAIApp(tk.Tk):
             return
         if self.model:
             summary = self.model.get("summary", {})
-            self.status.set(
-                f"Ready | {summary.get('books', 0)} books | "
-                f"{summary.get('training_words', 0):,} words"
-            )
-            self._append("System", "Your trained model was loaded. Chat is ready.", "system")
+            if model_matches_current_library(self.model):
+                self.status.set(
+                    f"Ready | {summary.get('books', 0)} books | "
+                    f"{summary.get('training_words', 0):,} words"
+                )
+                self._append("System", "Your trained model was loaded. Chat is ready.", "system")
+            else:
+                current_count = len(expected_book_ids())
+                self.status.set(f"Update available | {current_count} source books")
+                self._append(
+                    "System",
+                    "Your saved model was trained with an earlier corpus library. "
+                    "Press Train TinAI to learn from the expanded collection. "
+                    "You can still chat with the older model until then.",
+                    "system",
+                )
         else:
             self.status.set("Not trained yet | Press Train TinAI to begin")
 
@@ -366,6 +389,7 @@ class TinAIApp(tk.Tk):
             f"Books: {summary.get('books', 0)}",
             f"Training words: {summary.get('training_words', 0):,}",
             f"Genres: {summary.get('genres', len(self.model.get('corpora', {})))}",
+            f"Matches current corpus library: {'Yes' if model_matches_current_library(self.model) else 'No, retraining recommended'}",
             "",
         ]
         for name, data in self.model.get("corpora", {}).items():
