@@ -2,14 +2,19 @@
 setlocal
 cd /d "%~dp0"
 
+title Build TinAI Windows Desktop App
 echo ==========================================
-echo             Building TinAI.exe
+echo       Building TinAI Desktop App
 echo ==========================================
+echo.
+echo This creates a normal Windows GUI program.
+echo TinAI.exe opens in its own window, not a terminal.
+echo.
 
 where py >nul 2>nul
 if errorlevel 1 (
-    echo Python launcher "py" was not found.
-    echo Install Python 3.10 or newer, then run this file again.
+    echo Python 3.10 or newer was not found.
+    echo Install Python, then double-click this file again.
     pause
     exit /b 1
 )
@@ -24,12 +29,17 @@ python -m pip install --upgrade pip
 if errorlevel 1 goto :failed
 python -m pip install -r requirements.txt
 if errorlevel 1 goto :failed
-python -m PyInstaller --noconfirm --clean --onefile --name TinAI tinai.py
+python -m unittest -v
+if errorlevel 1 goto :failed
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name TinAI --add-data "corpora.json;." tinai_gui.py
 if errorlevel 1 goto :failed
 
 echo.
-echo Build complete: dist\TinAI.exe
-echo Copy the EXE to a folder where TinAI can create its data and models folders.
+echo ==========================================
+echo Build complete!
+echo Your app is: dist\TinAI.exe
+echo Double-click TinAI.exe to open the program.
+echo ==========================================
 pause
 exit /b 0
 
