@@ -13,6 +13,7 @@ TinAI.exe is a graphical desktop application. Double-click it to open its own wi
 3. Double-click TinAI.exe. The app includes a pretrained model built from the current 78-book, 21-corpus library, so it is ready to chat on first launch.
 4. Chat immediately. The first launch copies the bundled model into %LOCALAPPDATA%\\TinAI\\models\\tinai_model.json; later launches load that local copy and work offline.
 5. Use **Start training** only when you want to rebuild from the bundled library or include your additional TXT documents. Retraining downloads any missing source books and therefore needs internet access. When the app is updated with a newer library, it automatically replaces an outdated built-in model with the matching bundled pretrained model.
+6. To update TinAI later, open **Settings** and press **Check for updates**. TinAI checks the latest stable GitHub release, downloads the desktop program and installer helper, verifies both SHA-256 hashes, asks before installing, then closes and reopens itself. Your local model, settings, chat history, and TXT source list remain in `%LOCALAPPDATA%\\TinAI\\`.
 
 The writable model and settings are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. The bundled pretrained model is read-only inside the app and copied into this folder on first launch.
 
@@ -78,7 +79,9 @@ py tinai.py --chat
 - corpora.json — auditable source manifest.
 - test_tinai.py and test_tinai_gui.py — automated tests.
 - build_windows.bat — local Windows GUI executable builder.
-- .github/workflows/build-windows.yml — builds and uploads the Windows executable.
+- update_manager.py — checks GitHub releases and verifies downloaded update files.
+- tinai_updater.py — safely replaces the running Windows executable after TinAI exits.
+- .github/workflows/build-windows.yml — builds the Windows app and updater, uploads the artifact, and publishes versioned releases for in-app updates.
 
 ## Limitations and next experiments
 
