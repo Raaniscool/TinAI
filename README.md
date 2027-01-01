@@ -11,7 +11,7 @@ TinAI.exe is a graphical desktop application. Double-click it to open its own wi
 1. Open the [GitHub Actions page](https://github.com/Raaniscool/TinAI/actions) and select the latest successful **Build TinAI Windows Desktop App** run.
 2. Download the **TinAI-Windows-Desktop** artifact and extract the ZIP.
 3. Double-click TinAI.exe.
-4. Click **Train TinAI**. The first run downloads the 72 selected plain-text books, so it needs internet access. It reuses any source files already saved locally.
+4. Click **Train TinAI**. The first run downloads the 75 selected plain-text books, so it needs internet access. It reuses any source files already saved locally.
 5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline. If you already trained an earlier TinAI build, press Train TinAI once in this updated version to replace the older model with the expanded 21-corpus model.
 
 The source texts and trained model are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. This lets the app work even when the EXE is in your Downloads folder.
@@ -30,9 +30,9 @@ Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history
 
 ## The training library
 
-TinAI now has **21 separate corpora containing 72 unique books**. They cover narrative fiction, drama, civic essays, general exposition and educational dialogue, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing and accessible elementary natural-science teaching, astronomy, social observation, economics, cooking, English grammar, biology, history, humorous conversation, and everyday/adventure fiction.
+TinAI now has **21 separate corpora containing 75 unique books**. They cover narrative fiction, drama, civic essays, general exposition and educational dialogue, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing and science lectures, astronomy lessons and tutor-student dialogue, social observation, economics, cooking, English grammar, biology, history, humorous conversation, and everyday/adventure fiction.
 
-Each book is capped at 8,000 training words, giving a maximum of 576,000 built-in training words (the actual total depends on usable source text). Each corpus gets its own transition table and learned association index. During training, each sentence word is associated with that sentence's opening words. At chat time, TinAI scores those openings against all informative words in the user's message, then continues generation using the selected corpus's word-transition table. Common words carry less weight than rarer words based on their observed frequency. When TinAI is set to All styles, it chooses among corpora that contain a learned association rather than falling back to a random corpus. This is statistical co-occurrence, not semantic understanding.
+Each book is capped at 8,000 training words, giving a maximum of 600,000 built-in training words (the actual total depends on usable source text). Each corpus gets its own transition table and learned association index. During training, each sentence word is associated with that sentence's opening words. At chat time, TinAI scores those openings against all informative words in the user's message, then continues generation using the selected corpus's word-transition table. Common words carry less weight than rarer words based on their observed frequency. When TinAI is set to All styles, it chooses among corpora that contain a learned association rather than falling back to a random corpus. This is statistical co-occurrence, not semantic understanding.
 
 See CORPORA.md for every title, human author or translator, eBook ID, source page, and data-handling notes.
 

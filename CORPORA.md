@@ -1,6 +1,6 @@
 # TinAI corpus library and provenance
 
-TinAI currently uses 21 distinct corpora containing 72 unique Project Gutenberg books. The groups expose the learner to different forms of English, with added emphasis on conversational writing, everyday interactions, character dialogue, and accessible fiction. Each book contributes up to 8,000 lexical words during training. Sources are original Project Gutenberg plain-text editions; verify local copyright status outside the United States.
+TinAI currently uses 21 distinct corpora containing 75 unique Project Gutenberg books. The groups expose the learner to different forms of English, with added emphasis on conversational writing, everyday interactions, character dialogue, and accessible fiction. Each book contributes up to 8,000 lexical words during training. Sources are original Project Gutenberg plain-text editions; verify local copyright status outside the United States.
 
 ## Corpus overview
 
@@ -17,8 +17,8 @@ TinAI currently uses 21 distinct corpora containing 72 unique Project Gutenberg 
 | philosophy and ethics | Philosophical dialogue and ethical reflection. Adds abstract reasoning, definitions, thought experiments, questions, and reflective argument. | 3 |
 | poetry | Poetry and verse. Adds rhythm-shaped phrasing, figurative language, compressed expression, varied line structures, and poetic diction. | 3 |
 | folklore and fables | Folktales, fairy tales, fables, and mythology. Adds short story arcs, repeated patterns, moral conclusions, dialogue, and traditional storytelling. | 4 |
-| nature and field observation | Nature writing, field observation, and accessible elementary natural-science teaching. Adds sensory description, careful observation, simple explanations, and examples about plants, animals, and landscapes. | 4 |
-| astronomy and space science | Popular astronomy and science explanation. Adds technical vocabulary, explanation of natural phenomena, comparison, and accessible scientific prose. | 2 |
+| nature and field observation | Nature writing, field observation, and accessible science lectures. Adds sensory description, careful observation, seasonal language, explanations of natural processes, and accounts of plants, animals, and landscapes. | 5 |
+| astronomy and space science | Popular astronomy and space science, including beginner lessons and tutor-student dialogue. Adds explanations of the Earth, Moon, Sun, planets, orbital motion, tides, and celestial observations. | 4 |
 | social observation | Social analysis and observation of communities. Adds descriptive reporting, social critique, personal testimony, and discussion of institutions and everyday conditions. | 2 |
 | economics and commerce | Economic writing and political economy. Adds formal definitions, explanations of production and trade, analytical comparisons, and abstract nonfiction prose. | 2 |
 | cooking and food writing | Cookery and food instruction. Adds procedural language, ingredient names, quantities, sequencing, and practical explanatory prose. | 1 |
@@ -119,19 +119,23 @@ Folktales, fairy tales, fables, and mythology. Adds short story arcs, repeated p
 
 ### nature and field observation
 
-Nature writing, field observation, and accessible elementary natural-science teaching. Adds sensory description, careful observation, simple explanations, and examples about plants, animals, and landscapes.
+Nature writing, field observation, and accessible science lectures. Adds sensory description, careful observation, seasonal language, explanations of natural processes, and accounts of plants, animals, and landscapes.
 
 - **#1408: The Natural History of Selborne** — Gilbert White. https://www.gutenberg.org/ebooks/1408
 - **#205: Walden, and On The Duty Of Civil Disobedience** — Henry David Thoreau. https://www.gutenberg.org/ebooks/205
 - **#944: The Voyage of the Beagle** — Charles Darwin. https://www.gutenberg.org/ebooks/944
 - **#58421: The Child's Book of Nature** — Worthington Hooker. https://www.gutenberg.org/ebooks/58421
+- **#5726: The Fairy-Land of Science** — Arabella B. Buckley. https://www.gutenberg.org/ebooks/5726
+- **#58421: The Child's Book of Nature** — Worthington Hooker. https://www.gutenberg.org/ebooks/58421
 
 ### astronomy and space science
 
-Popular astronomy and science explanation. Adds technical vocabulary, explanation of natural phenomena, comparison, and accessible scientific prose.
+Popular astronomy and space science, including beginner lessons and tutor-student dialogue. Adds explanations of the Earth, Moon, Sun, planets, orbital motion, tides, and celestial observations.
 
 - **#25267: Astronomy for Amateurs** — Camille Flammarion; translated by Frances A. Welby. https://www.gutenberg.org/ebooks/25267
 - **#27378: The Story of the Heavens** — Robert S. Ball. https://www.gutenberg.org/ebooks/27378
+- **#56289: The Study of Astronomy, adapted to the capacities of youth** — John Stedman. https://www.gutenberg.org/ebooks/56289
+- **#77859: The Starry Skies: or, First Lessons on the Sun, Moon and Stars** — Agnes Giberne. https://www.gutenberg.org/ebooks/77859
 
 ### social observation
 
@@ -209,4 +213,4 @@ Accessible, character-driven fiction, coming-of-age stories, family life, friend
 
 ## Training limits
 
-The current per-book cap is 8,000 lexical words. With 72 built-in books, the maximum built-in training volume is 576,000 lexical words. The actual amount is lower whenever a source contains fewer usable words. User-selected TXT files are a separate corpus and each file has the same per-file cap.
+The current per-book cap is 8,000 lexical words. With 75 built-in books, the maximum built-in training volume is 600,000 lexical words. The actual amount is lower whenever a source contains fewer usable words. User-selected TXT files are a separate corpus and each file has the same per-file cap.

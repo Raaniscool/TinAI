@@ -247,7 +247,7 @@
     ]
   },
   "nature_and_field_observation": {
-    "description": "Nature writing, field observation, and accessible elementary natural-science teaching. Adds sensory description, careful observation, simple explanations, and examples about plants, animals, and landscapes.",
+    "description": "Nature writing, field observation, and accessible science lectures. Adds sensory description, careful observation, seasonal language, explanations of natural processes, and accounts of plants, animals, and landscapes.",
     "books": [
       {
         "id": 1408,
@@ -272,11 +272,17 @@
         "title": "The Child's Book of Nature",
         "author": "Worthington Hooker",
         "url": "https://www.gutenberg.org/ebooks/58421"
+      },
+      {
+        "id": 5726,
+        "title": "The Fairy-Land of Science",
+        "author": "Arabella B. Buckley",
+        "url": "https://www.gutenberg.org/ebooks/5726"
       }
     ]
   },
   "astronomy_and_space_science": {
-    "description": "Popular astronomy and science explanation. Adds technical vocabulary, explanation of natural phenomena, comparison, and accessible scientific prose.",
+    "description": "Popular astronomy and space science, including beginner lessons and tutor-student dialogue. Adds explanations of the Earth, Moon, Sun, planets, orbital motion, tides, and celestial observations.",
     "books": [
       {
         "id": 25267,
@@ -289,6 +295,18 @@
         "title": "The Story of the Heavens",
         "author": "Robert S. Ball",
         "url": "https://www.gutenberg.org/ebooks/27378"
+      },
+      {
+        "id": 56289,
+        "title": "The Study of Astronomy, adapted to the capacities of youth",
+        "author": "John Stedman",
+        "url": "https://www.gutenberg.org/ebooks/56289"
+      },
+      {
+        "id": 77859,
+        "title": "The Starry Skies: or, First Lessons on the Sun, Moon and Stars",
+        "author": "Agnes Giberne",
+        "url": "https://www.gutenberg.org/ebooks/77859"
       }
     ]
   },

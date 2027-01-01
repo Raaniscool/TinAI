@@ -121,8 +121,16 @@ class CorpusTests(unittest.TestCase):
             for corpus in manifest.values()
             for book in corpus["books"]
         ]
-        self.assertEqual(len(source_ids), 72)
+        self.assertEqual(len(source_ids), 75)
         self.assertEqual(len(source_ids), len(set(source_ids)))
+        source_categories = {
+            int(book["id"]): category
+            for category, details in manifest.items()
+            for book in details["books"]
+        }
+        self.assertEqual(source_categories[56289], "astronomy_and_space_science")
+        self.assertEqual(source_categories[77859], "astronomy_and_space_science")
+        self.assertEqual(source_categories[5726], "nature_and_field_observation")
         for corpus in manifest.values():
             self.assertTrue(corpus["description"])
             self.assertTrue(corpus["books"])
