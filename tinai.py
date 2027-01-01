@@ -119,9 +119,9 @@ def generate_reply(
             continue
         generated.append(token)
         if token in (".", "!", "?"):
-            context = (START, START)
-            if len(generated) >= 12 and random.random() < 0.24:
-                break
+            # Return one complete sentence per turn instead of looping into
+            # another sentence and sometimes repeating the same opening.
+            break
         else:
             context = (context[1], token)
 
