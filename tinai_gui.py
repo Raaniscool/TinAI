@@ -35,6 +35,7 @@ GENRES = {
     "English grammar and style": "english_grammar_and_style",
     "Biology and evolution": "biology_and_evolution",
     "Historical narrative": "historical_narrative",
+    "My TXT documents": "custom_texts",
 }
 GENRE_LABELS = {value: label for label, value in GENRES.items()}
 REPLY_LENGTHS = ("12", "24", "48", "80")
@@ -64,6 +65,34 @@ DATA_ROOT = user_data_root()
 MODEL_PATH = DATA_ROOT / "models" / "tinai_model.json"
 SETTINGS_PATH = DATA_ROOT / "settings.json"
 HISTORY_PATH = DATA_ROOT / "chat_history.json"
+CUSTOM_SOURCES_PATH = DATA_ROOT / "custom_txt_sources.json"
+
+def load_custom_txt_sources(path: Path = CUSTOM_SOURCES_PATH) -> list[str]:
+    """Load remembered local TXT source paths."""
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(saved, list):
+        return []
+    sources: list[str] = []
+    seen: set[str] = set()
+    for item in saved:
+        if not isinstance(item, str) or Path(item).suffix.lower() != ".txt":
+            continue
+        identity = os.path.normcase(os.path.abspath(os.path.expanduser(item)))
+        if identity not in seen:
+            sources.append(item)
+            seen.add(identity)
+    return sources
+
+
+def save_custom_txt_sources(paths: list[str], path: Path = CUSTOM_SOURCES_PATH) -> None:
+    """Persist selected TXT paths without moving or changing the source files."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(paths, indent=2), encoding="utf-8")
+    temporary.replace(path)
 
 def expected_book_ids() -> list[int]:
     manifest = load_manifest(RESOURCE_ROOT)
@@ -142,7 +171,8 @@ class TinAIApp(tk.Tk):
         self.events: queue.Queue[tuple[str, str]] = queue.Queue()
         self.model: dict[str, Any] | None = None
         self.training = False
-        self.training_total = len(expected_book_ids())
+        self.custom_txt_sources = load_custom_txt_sources()
+        self.training_total = len(expected_book_ids()) + len(self.custom_txt_sources)
         self.training_completed = 0
         self.training_log_buffer = ""
         self.chat_history: list[dict[str, str]] = []
@@ -350,7 +380,7 @@ class TinAIApp(tk.Tk):
         cards = ttk.Frame(self.training_tab)
         cards.pack(fill="x", pady=(0, 14))
         self._metric_card(cards, "Separate corpora", self.corpus_count_var, 0)
-        self._metric_card(cards, "Source books", self.book_count_var, 1)
+        self._metric_card(cards, "Training sources", self.book_count_var, 1)
         self._metric_card(cards, "Words per book", tk.StringVar(value=f"{BOOK_LIMIT:,} max"), 2)
 
         action_row = ttk.Frame(self.training_tab, style="Panel.TFrame", padding=14)
@@ -366,6 +396,58 @@ class TinAIApp(tk.Tk):
         self.train_button = ttk.Button(action_row, text="Start training", style="Accent.TButton", command=self.start_training)
         self.train_button.pack(side="right")
 
+        custom_frame = ttk.Frame(self.training_tab, style="Panel.TFrame", padding=10)
+        custom_frame.pack(fill="x", pady=(0, 10))
+        custom_header = ttk.Frame(custom_frame, style="Panel.TFrame")
+        custom_header.pack(fill="x")
+        ttk.Label(
+            custom_header,
+            text="Additional TXT documents",
+            style="Panel.TLabel",
+            font=("Segoe UI", 11, "bold"),
+        ).pack(side="left")
+        self.browse_custom_sources_button = ttk.Button(
+            custom_header, text="Browse TXT files...", command=self.add_custom_txt_files
+        )
+        self.browse_custom_sources_button.pack(side="right")
+        ttk.Label(
+            custom_frame,
+            text=f"Select one or more .txt files. Each file contributes up to {BOOK_LIMIT:,} words to a separate corpus.",
+            style="Panel.TLabel",
+        ).pack(anchor="w", pady=(3, 6))
+        list_area = ttk.Frame(custom_frame, style="Panel.TFrame")
+        list_area.pack(fill="x")
+        palette = self._palette()
+        self.custom_sources_list = tk.Listbox(
+            list_area,
+            height=3,
+            selectmode="extended",
+            bg=palette["input"],
+            fg=palette["input_text"],
+            selectbackground=palette["accent"],
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=palette["border"],
+            activestyle="none",
+            font=("Segoe UI", 9),
+        )
+        self.custom_sources_list.pack(side="left", fill="x", expand=True)
+        custom_scroll = ttk.Scrollbar(list_area, orient="vertical", command=self.custom_sources_list.yview)
+        self.custom_sources_list.configure(yscrollcommand=custom_scroll.set)
+        custom_scroll.pack(side="right", fill="y")
+        source_actions = ttk.Frame(custom_frame, style="Panel.TFrame")
+        source_actions.pack(fill="x", pady=(6, 0))
+        self.custom_source_count_var = tk.StringVar(value="")
+        ttk.Label(source_actions, textvariable=self.custom_source_count_var, style="Panel.TLabel").pack(side="left")
+        self.remove_custom_sources_button = ttk.Button(
+            source_actions, text="Remove selected", command=self.remove_custom_txt_files
+        )
+        self.remove_custom_sources_button.pack(side="right")
+        self.clear_custom_sources_button = ttk.Button(
+            source_actions, text="Clear list", command=self.clear_custom_txt_files
+        )
+        self.clear_custom_sources_button.pack(side="right", padx=(0, 6))
+        self._refresh_custom_source_list()
         self.training_status_label = ttk.Label(self.training_tab, textvariable=self.training_status_var, style="Muted.TLabel")
         self.training_status_label.pack(anchor="w", pady=(2, 6))
         self.training_progress = ttk.Progressbar(self.training_tab, mode="determinate", maximum=max(1, self.training_total))
@@ -600,6 +682,94 @@ class TinAIApp(tk.Tk):
             if key:
                 self._display_corpus(key)
 
+    def _refresh_custom_source_list(self) -> None:
+        if not hasattr(self, "custom_sources_list"):
+            return
+        self.custom_sources_list.delete(0, "end")
+        for source in self.custom_txt_sources:
+            self.custom_sources_list.insert("end", source)
+        count = len(self.custom_txt_sources)
+        self.custom_source_count_var.set(
+            f"{count} TXT file{'s' if count != 1 else ''} selected"
+        )
+        self.training_total = len(expected_book_ids()) + count
+        self.book_count_var.set(str(self.training_total))
+        if hasattr(self, "training_progress"):
+            self.training_progress.configure(maximum=max(1, self.training_total))
+        if not self.training:
+            self.training_status_var.set(
+                f"Ready to train | {len(expected_book_ids())} library books + {count} TXT files"
+            )
+
+    def add_custom_txt_files(self) -> None:
+        if self.training:
+            return
+        selected = filedialog.askopenfilenames(
+            title="Choose TXT documents for TinAI training",
+            filetypes=(("Text documents", "*.txt"), ("All files", "*.*")),
+        )
+        if not selected:
+            return
+        added = 0
+        invalid: list[str] = []
+        seen = {
+            os.path.normcase(os.path.abspath(os.path.expanduser(item)))
+            for item in self.custom_txt_sources
+        }
+        updated = list(self.custom_txt_sources)
+        for item in selected:
+            path = Path(item)
+            if path.suffix.lower() != ".txt" or not path.is_file():
+                invalid.append(path.name)
+                continue
+            identity = os.path.normcase(os.path.abspath(str(path)))
+            if identity not in seen:
+                updated.append(str(path.resolve()))
+                seen.add(identity)
+                added += 1
+        try:
+            save_custom_txt_sources(updated)
+        except OSError as exc:
+            messagebox.showerror("Could not save TXT source list", str(exc))
+            return
+        self.custom_txt_sources = updated
+        self._refresh_custom_source_list()
+        if invalid:
+            messagebox.showwarning(
+                "Some files were skipped",
+                "TinAI only accepts existing .txt files. Skipped: " + ", ".join(invalid),
+            )
+        elif added:
+            self.status_var.set(f"Added {added} TXT training file(s)")
+        else:
+            self.status_var.set("Those TXT files were already selected")
+
+    def remove_custom_txt_files(self) -> None:
+        selected = list(self.custom_sources_list.curselection())
+        if not selected:
+            return
+        updated = [
+            source for index, source in enumerate(self.custom_txt_sources)
+            if index not in set(selected)
+        ]
+        try:
+            save_custom_txt_sources(updated)
+        except OSError as exc:
+            messagebox.showerror("Could not save TXT source list", str(exc))
+            return
+        self.custom_txt_sources = updated
+        self._refresh_custom_source_list()
+
+    def clear_custom_txt_files(self) -> None:
+        if not self.custom_txt_sources:
+            return
+        try:
+            save_custom_txt_sources([])
+        except OSError as exc:
+            messagebox.showerror("Could not save TXT source list", str(exc))
+            return
+        self.custom_txt_sources = []
+        self._refresh_custom_source_list()
     def start_training(self) -> None:
         if self.training:
             return
@@ -607,8 +777,8 @@ class TinAIApp(tk.Tk):
             if not messagebox.askyesno(
                 "Train TinAI",
                 f"TinAI will process {self.training_total} human-authored books across "
-                f"{len(self.corpus_descriptions)} corpora. Each book is capped at "
-                f"{BOOK_LIMIT:,} training words. The first run needs internet access. Start?",
+                f"{len(self.corpus_descriptions)} built-in corpora plus {len(self.custom_txt_sources)} selected TXT files. "
+                f"Each source is capped at {BOOK_LIMIT:,} training words. The first built-in library run needs internet access. Start?",
             ):
                 return
         self.training = True
@@ -617,19 +787,22 @@ class TinAIApp(tk.Tk):
         self.training_progress.configure(maximum=max(1, self.training_total), value=0)
         self.train_button.configure(state="disabled")
         self.send_button.configure(state="disabled")
+        self.browse_custom_sources_button.configure(state="disabled")
+        self.remove_custom_sources_button.configure(state="disabled")
+        self.clear_custom_sources_button.configure(state="disabled")
         self.training_status_var.set(f"Training started | 0 / {self.training_total} books")
         self.status_var.set("Training in progress")
         self._write_training_log("\n=== New training run ===\n")
         self.notebook.select(self.training_tab)
-        threading.Thread(target=self._training_worker, daemon=True).start()
+        threading.Thread(target=self._training_worker, args=(list(self.custom_txt_sources),), daemon=True).start()
 
-    def _training_worker(self) -> None:
+    def _training_worker(self, extra_text_paths: list[str]) -> None:
         try:
             DATA_ROOT.mkdir(parents=True, exist_ok=True)
             import contextlib
             writer = QueueWriter(lambda part: self.events.put(("log", part)))
             with contextlib.redirect_stdout(writer):
-                output = train_model(RESOURCE_ROOT, data_root=DATA_ROOT)
+                output = train_model(RESOURCE_ROOT, data_root=DATA_ROOT, extra_text_paths=extra_text_paths)
             self.events.put(("training_done", str(output)))
         except Exception as exc:
             self.events.put(("training_error", str(exc)))
@@ -647,12 +820,15 @@ class TinAIApp(tk.Tk):
                             self.training_completed += 1
                             self.training_progress.configure(value=self.training_completed)
                             self.training_status_var.set(
-                                f"Processed {self.training_completed} / {self.training_total} books"
+                                f"Processed {self.training_completed} / {self.training_total} sources"
                             )
                 elif kind == "training_done":
                     self.training = False
                     self.train_button.configure(state="normal")
                     self.send_button.configure(state="normal")
+                    self.browse_custom_sources_button.configure(state="normal")
+                    self.remove_custom_sources_button.configure(state="normal")
+                    self.clear_custom_sources_button.configure(state="normal")
                     self.training_progress.configure(value=self.training_total)
                     self.training_status_var.set("Training complete")
                     self._load_model()
@@ -699,6 +875,9 @@ class TinAIApp(tk.Tk):
             self._append("TinAI", "I have not been trained yet. Open the Training tab and press Start training.", "tinai", save=True)
             return
         genre = GENRES.get(self.chat_genre_var.get(), "all")
+        if genre == "custom_texts" and "custom_texts" not in self.model.get("corpora", {}):
+            self._append("TinAI", "No TXT documents have been trained yet. Add .txt files in the Training tab and train again.", "tinai", save=True)
+            return
         try:
             max_words = int(self.chat_reply_words_var.get())
             reply = generate_reply(self.model, prompt, genre, max_words=max_words)
@@ -817,6 +996,8 @@ class TinAIApp(tk.Tk):
                 f"Model type: {self.model.get('model_type', 'unknown')}\n"
                 f"Library status: {self.model_status_var.get()}\n"
                 f"Source books recorded in model: {len(source_ids)}\n"
+                f"Custom TXT files: {len(summary.get('custom_text_files', []))}\n"
+                f"Custom TXT training words: {summary.get('custom_text_training_words', 0):,}\n"
                 f"Current library: {len(self.corpus_descriptions)} corpora / {self.training_total} books\n"
                 f"Model file: {MODEL_PATH}\n"
                 "\nCorpus breakdown:\n"
