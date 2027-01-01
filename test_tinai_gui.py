@@ -26,7 +26,7 @@ class DesktopAppTests(unittest.TestCase):
 
     def test_manifest_book_ids_are_expected_and_unique(self):
         ids = expected_book_ids()
-        self.assertEqual(len(ids), 70)
+        self.assertEqual(len(ids), 72)
         self.assertEqual(len(ids), len(set(ids)))
         current_model = {
             "format_version": 2,
