@@ -13,6 +13,7 @@ from train import (
     _SSL_CONTEXT,
     add_book_counts,
     build_custom_text_corpus,
+    clean_training_text,
     read_local_txt,
     is_certificate_verification_error,
     load_manifest,
@@ -20,7 +21,7 @@ from train import (
     tokenize,
     train_model,
 )
-from tinai import generate_reply
+from tinai import generate_reply, rank_association_starts
 
 
 class CorpusTests(unittest.TestCase):
@@ -133,6 +134,46 @@ class CorpusTests(unittest.TestCase):
             "A human wrote this sentence.",
         )
 
+    def test_cleaner_removes_title_page_metadata_and_table_of_contents(self):
+        source = (
+            "*** START OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\n"
+            "The Sample Adventure\n"
+            "by Example Author\n"
+            "Release Date: January 1, 1900\n"
+            "Contents\n"
+            "\n"
+            "CHAPTER I. The Beginning 1\n"
+            "CHAPTER II. The Journey 8\n"
+            "\n"
+            "The children opened the old wooden gate and discovered a garden "
+            "that had been hidden behind the wall for many years.\n"
+            "*** END OF THE PROJECT GUTENBERG EBOOK SAMPLE ***"
+        )
+        cleaned = clean_training_text(
+            source, title="The Sample Adventure", author="Example Author"
+        )
+        self.assertNotIn("Example Author", cleaned)
+        self.assertNotIn("Release Date", cleaned)
+        self.assertNotIn("Contents", cleaned)
+        self.assertNotIn("CHAPTER I", cleaned)
+        self.assertIn("The children opened the old wooden gate", cleaned)
+
+    def test_association_index_links_sentence_words_to_its_opening(self):
+        transitions = {}
+        associations = {}
+        words, sentences = add_book_counts(
+            transitions,
+            "Butter contains fat and water. Cream is used to make butter.",
+            100,
+            associations,
+        )
+        self.assertEqual(sentences, 2)
+        self.assertGreater(words, 0)
+        starts = {prefix for prefix, _ in associations["butter"].most_common()}
+        self.assertIn("butter" + SEPARATOR + "contains", starts)
+        self.assertIn("Cream" .lower() + SEPARATOR + "is", starts)
+
+
     def test_tokenizer_keeps_sentence_punctuation(self):
         self.assertEqual(
             tokenize("Hello, there!"),
@@ -165,6 +206,10 @@ class GenerationTests(unittest.TestCase):
         toy_model = {
             "corpora": {
                 "fiction": {
+                    "sentence_count": 10,
+                    "associations": {
+                        "hello": [["hello" + SEPARATOR + "world", 1]],
+                    },
                     "transitions": {
                         start: [["hello", 1]],
                         start_hello: [["world", 1]],
@@ -173,7 +218,39 @@ class GenerationTests(unittest.TestCase):
                 }
             }
         }
-        self.assertEqual(generate_reply(toy_model, genre="fiction"), "Hello world.")
+        self.assertEqual(generate_reply(toy_model, prompt="hello", genre="fiction"), "Hello world.")
+
+    def test_prompt_uses_matching_terms_beyond_its_last_two_words(self):
+        opening = "butter" + SEPARATOR + "contains"
+        corpus = {
+            "sentence_count": 100,
+            "associations": {
+                "butter": [[opening, 2]],
+                "fat": [[opening, 1]],
+            },
+        }
+        ranked = rank_association_starts(corpus, ["please", "butter", "fat"])
+        self.assertEqual(ranked[0][1], opening)
+
+    def test_unknown_prompt_does_not_fall_back_to_a_random_sentence(self):
+        toy_model = {
+            "corpora": {
+                "fiction": {
+                    "sentence_count": 20,
+                    "associations": {
+                        "butter": [["butter" + SEPARATOR + "contains", 2]],
+                    },
+                    "transitions": {
+                        START + SEPARATOR + START: [["butter", 1]],
+                        "butter" + SEPARATOR + "contains": [[".", 1]],
+                    },
+                }
+            }
+        }
+        self.assertEqual(
+            generate_reply(toy_model, prompt="hello", genre="fiction"),
+            "I haven't learned an association to those words yet.",
+        )
 
 
 if __name__ == "__main__":
