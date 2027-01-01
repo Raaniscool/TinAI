@@ -83,3 +83,13 @@ py tinai.py --chat
 ## Limitations and next experiments
 
 This prototype has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Its output may be repetitive, historically dated, or grammatically odd. Next steps should create held-out validation text, measure perplexity, compare corpus effects, and test a small neural baseline before claiming language improvement.
+
+
+## HTTPS certificate errors
+
+TinAI verifies HTTPS certificates when downloading Project Gutenberg books and uses
+the operating system's trusted certificate store. If Windows reports that the
+certificate chain is untrusted, check whether a network filter, proxy, or security
+program is inspecting encrypted traffic and whether its root certificate is properly
+trusted by Windows. You can also try another trusted network. TinAI does not disable
+certificate verification to work around this error.
