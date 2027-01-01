@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import shutil
 import sys
 import threading
 import tkinter as tk
@@ -12,7 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable
 
 from tinai import generate_reply
-from train import BOOK_LIMIT, load_manifest, train_model
+from train import BOOK_LIMIT, load_manifest, manifest_fingerprint, train_model
 
 GENRES = {
     "All styles": "all",
@@ -105,20 +106,67 @@ def expected_book_ids() -> list[int]:
     )
 
 def model_matches_current_library(model: dict[str, Any]) -> bool:
+    if not isinstance(model, dict):
+        return False
+    summary = model.get("summary")
+    if not isinstance(summary, dict):
+        return False
     return (
         model.get("format_version") == 2
         and model.get("model_type") == "word_trigram_markov_with_learned_associations"
-        and model.get("summary", {}).get("book_ids", []) == expected_book_ids()
+        and summary.get("book_ids", []) == expected_book_ids()
+        and summary.get("library_fingerprint") == manifest_fingerprint(load_manifest(RESOURCE_ROOT))
     )
 
+
 def load_saved_model() -> dict[str, Any] | None:
-    if not MODEL_PATH.is_file():
-        return None
-    with MODEL_PATH.open("r", encoding="utf-8") as handle:
-        model = json.load(handle)
-    if model.get("format_version") != 2 or not model.get("corpora"):
-        raise ValueError("This older TinAI model needs to be retrained with learned sentence associations.")
-    return model
+    """Load the user's model, installing the bundled pretrained model if needed."""
+    local_model: dict[str, Any] | None = None
+    local_error: Exception | None = None
+    if MODEL_PATH.is_file():
+        try:
+            with MODEL_PATH.open("r", encoding="utf-8") as handle:
+                candidate = json.load(handle)
+            if (
+                isinstance(candidate, dict)
+                and candidate.get("format_version") == 2
+                and candidate.get("model_type") == "word_trigram_markov_with_learned_associations"
+                and isinstance(candidate.get("corpora"), dict)
+                and candidate.get("corpora")
+            ):
+                local_model = candidate
+            else:
+                local_error = ValueError(
+                    "The saved TinAI model uses an older or unsupported format."
+                )
+        except (OSError, json.JSONDecodeError) as exc:
+            local_error = exc
+
+    if local_model and model_matches_current_library(local_model):
+        return local_model
+
+    bundled_path = RESOURCE_ROOT / "models" / "tinai_model.json"
+    if bundled_path.is_file():
+        with bundled_path.open("r", encoding="utf-8") as handle:
+            bundled_model = json.load(handle)
+        if not isinstance(bundled_model, dict) or not model_matches_current_library(bundled_model):
+            raise ValueError(
+                "The bundled pretrained model does not match the corpus library in this app. "
+                "Rebuild the desktop app so its model and corpus files are from the same version."
+            )
+        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+        temporary = MODEL_PATH.with_suffix(MODEL_PATH.suffix + ".tmp")
+        shutil.copyfile(bundled_path, temporary)
+        temporary.replace(MODEL_PATH)
+        return bundled_model
+
+    if local_model:
+        # Source checkouts without a packaged pretrained file can still use an older
+        # saved model, while the UI clearly marks its library revision as outdated.
+        return local_model
+    if local_error:
+        raise ValueError(f"Could not load a usable saved TinAI model: {local_error}") from local_error
+    return None
 
 def load_settings(path: Path = SETTINGS_PATH) -> dict[str, Any]:
     settings = dict(DEFAULT_SETTINGS)
@@ -618,7 +666,12 @@ class TinAIApp(tk.Tk):
 
     def _load_chat_history(self) -> None:
         if not self.settings.get("save_chat_history") or not HISTORY_PATH.is_file():
-            self._append("TinAI", "Hello. Train me using the Training tab, then start a conversation.", "tinai")
+            welcome = (
+                "Hello. My pretrained model is ready. Send a message to start chatting."
+                if self.model else
+                "Hello. Train me using the Training tab, then start a conversation."
+            )
+            self._append("TinAI", welcome, "tinai")
             return
         try:
             saved = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
@@ -639,7 +692,12 @@ class TinAIApp(tk.Tk):
                 self.chat_history.append({"speaker": speaker, "text": text, "tag": tag})
                 loaded += 1
         if loaded == 0:
-            self._append("TinAI", "Hello. Train me using the Training tab, then start a conversation.", "tinai")
+            welcome = (
+                "Hello. My pretrained model is ready. Send a message to start chatting."
+                if self.model else
+                "Hello. Train me using the Training tab, then start a conversation."
+            )
+            self._append("TinAI", welcome, "tinai")
 
     def _load_model(self) -> None:
         try:
@@ -656,7 +714,11 @@ class TinAIApp(tk.Tk):
                 self.status_var.set(f"Model ready | {summary.get('books', 0)} sources | {summary.get('training_words', 0):,} words")
                 self.corpus_count_var.set(str(len(self.model.get("corpora", {}))))
                 self.model_status_var.set("Current corpus library")
-                self.training_status_var.set("Saved model is ready. Retrain any time to refresh it.")
+                self.training_status_var.set(
+                    "Pretrained model is ready. You can chat immediately; retraining is optional."
+                    if summary.get("pretrained")
+                    else "Saved model is ready. Retrain any time to refresh it."
+                )
             else:
                 self.status_var.set("Model update available")
                 self.corpus_count_var.set(str(len(self.model.get("corpora", {}))))
@@ -898,7 +960,14 @@ class TinAIApp(tk.Tk):
             self._append("System", f"Generation error: {exc}", "system", save=False)
             return
         if reply is None:
-            self.status_var.set("No learned association found in the selected corpus")
+            self.status_var.set("No complete learned reply was found")
+            self._append(
+                "System",
+                "TinAI couldn't find a complete learned sentence connected to that message. "
+                "Try adding a more specific topic word or choosing All styles.",
+                "system",
+                save=False,
+            )
             return
         self._append("TinAI", reply, "tinai", save=True)
 

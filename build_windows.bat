@@ -31,7 +31,9 @@ python -m pip install -r requirements.txt
 if errorlevel 1 goto :failed
 python -m unittest -v
 if errorlevel 1 goto :failed
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name TinAI --add-data "corpora.json;." tinai_gui.py
+python train.py --pretrained
+if errorlevel 1 goto :failed
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name TinAI --add-data "corpora.json;." --add-data "models/tinai_model.json;models" tinai_gui.py
 if errorlevel 1 goto :failed
 
 echo.

@@ -2,7 +2,7 @@
 
 TinAI is an experimental, local English-text learner. It learns word transitions and sentence-level co-occurrence associations from human-authored English texts, then uses the user's full message to select a learned starting context before generating a short reply.
 
-> **Research honesty:** TinAI is still a word-level Markov model, not a semantic or reasoning model. Its association index measures which words occurred in the same training sentences and ranks sentence openings using corpus-derived inverse-frequency weights. It does not understand meaning, reason, or hold beliefs. There are no hardcoded greeting/question-to-reply mappings. When no informative learned association exists, TinAI generates no reply; the desktop app reports the missing match as a system status rather than speaking on the model's behalf.
+> **Research honesty:** TinAI is still a word-level Markov model, not a semantic or reasoning model. Its association index measures which words occurred in the same training sentences and ranks sentence openings using corpus-derived inverse-frequency weights. It does not understand meaning, reason, or hold beliefs. There are no hardcoded greeting/question-to-reply mappings. If one promising sentence opening has an incomplete transition chain, TinAI tries other similarly ranked learned openings. If none can form a complete sentence, the desktop app displays an explicit system explanation rather than silently doing nothing or inventing a reply.
 
 ## Run TinAI as a normal Windows program
 
@@ -10,11 +10,11 @@ TinAI.exe is a graphical desktop application. Double-click it to open its own wi
 
 1. Open the [GitHub Actions page](https://github.com/Raaniscool/TinAI/actions) and select the latest successful **Build TinAI Windows Desktop App** run.
 2. Download the **TinAI-Windows-Desktop** artifact and extract the ZIP.
-3. Double-click TinAI.exe.
-4. Click **Train TinAI**. The first run downloads the 78 selected plain-text books, so it needs internet access. It reuses any source files already saved locally.
-5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline. If you already trained an earlier TinAI build, press Train TinAI once in this updated version to replace the older model with the expanded 21-corpus model.
+3. Double-click TinAI.exe. The app includes a pretrained model built from the current 78-book, 21-corpus library, so it is ready to chat on first launch.
+4. Chat immediately. The first launch copies the bundled model into %LOCALAPPDATA%\\TinAI\\models\\tinai_model.json; later launches load that local copy and work offline.
+5. Use **Start training** only when you want to rebuild from the bundled library or include your additional TXT documents. Retraining downloads any missing source books and therefore needs internet access. When the app is updated with a newer library, it automatically replaces an outdated built-in model with the matching bundled pretrained model.
 
-The source texts and trained model are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. This lets the app work even when the EXE is in your Downloads folder.
+The writable model and settings are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. The bundled pretrained model is read-only inside the app and copied into this folder on first launch.
 
 ## Desktop app sections
 
@@ -50,7 +50,7 @@ For developers who want to build from source:
 
 1. Install Python 3.10 or newer.
 2. Download or clone this repository.
-3. Double-click build_windows.bat.
+3. Double-click build_windows.bat. The script downloads the source books (or reuses cached downloads), trains the bundled model, runs the tests, and builds the executable.
 4. The resulting app is dist\\TinAI.exe.
 
 The build script runs unit tests and packages the GUI with PyInstaller's windowed mode. The finished executable does not show a console window.
@@ -82,7 +82,7 @@ py tinai.py --chat
 
 ## Limitations and next experiments
 
-This prototype has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Its sentence associations are based on exact word overlap, so it will not recognize synonyms or understand a message just because it is related in meaning. The association-model update changes the saved model format; an older saved model must be retrained once in this build. Its output may be repetitive, historically dated, or grammatically odd. Next steps should create held-out validation text, measure perplexity, compare corpus effects, and test a small neural baseline before claiming language improvement.
+This prototype has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Its sentence associations are based on exact word overlap, so it will not recognize synonyms or understand a message just because it is related in meaning. The packaged model is pretrained during the Windows build from the exact manifest version included with that executable. Its manifest fingerprint is checked at startup, so an outdated local model is replaced with the matching bundled pretrained model. Its output may be repetitive, historically dated, or grammatically odd. Next steps should create held-out validation text, measure perplexity, compare corpus effects, and test a small neural baseline before claiming language improvement.
 
 
 ## HTTPS certificate errors

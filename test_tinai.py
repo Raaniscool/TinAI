@@ -17,6 +17,7 @@ from train import (
     read_local_txt,
     is_certificate_verification_error,
     load_manifest,
+    manifest_fingerprint,
     strip_gutenberg_boilerplate,
     tokenize,
     train_model,
@@ -25,6 +26,13 @@ from tinai import generate_reply, rank_association_starts
 
 
 class CorpusTests(unittest.TestCase):
+    def test_manifest_fingerprint_is_stable_and_sensitive_to_manifest_changes(self):
+        manifest = {"fiction": {"description": "Stories", "books": [{"id": 1}]}}
+        reordered = {"fiction": {"books": [{"id": 1}], "description": "Stories"}}
+        changed = {"fiction": {"description": "Stories", "books": [{"id": 2}]}}
+        self.assertEqual(manifest_fingerprint(manifest), manifest_fingerprint(reordered))
+        self.assertNotEqual(manifest_fingerprint(manifest), manifest_fingerprint(changed))
+
     def test_https_context_requires_valid_certificates_and_hostnames(self):
         self.assertEqual(_SSL_CONTEXT.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(_SSL_CONTEXT.check_hostname)
@@ -303,6 +311,23 @@ class GenerationTests(unittest.TestCase):
         with patch("tinai.random.choice", side_effect=lambda options: options[0]):
             reply = generate_reply(model, "plants sunlight", genre="all")
         self.assertEqual(reply, "Plants need sunlight.")
+
+    def test_generation_tries_an_alternative_opening_when_first_chain_is_incomplete(self):
+        broken = "broken" + SEPARATOR + "chain"
+        complete = "hello" + SEPARATOR + "there"
+        model = {
+            "corpora": {
+                "fiction": {
+                    "sentence_count": 100,
+                    "associations": {"topic": [[broken, 1], [complete, 1]]},
+                    "transitions": {complete: [[".", 1]]},
+                }
+            }
+        }
+        # First choose the broken opening, then the remaining complete opening.
+        with patch("tinai.random.choices", side_effect=[[0], [0]]):
+            reply = generate_reply(model, "topic", genre="fiction")
+        self.assertEqual(reply, "Hello there.")
 
     def test_generation_returns_none_when_seed_cannot_be_completed(self):
         prefix = "hello" + SEPARATOR + "there"

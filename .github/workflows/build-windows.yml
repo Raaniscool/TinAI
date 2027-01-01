@@ -30,8 +30,11 @@ jobs:
       - name: Run unit tests
         run: python -m unittest -v
 
+      - name: Pretrain the model bundled with the desktop app
+        run: python train.py --pretrained
+
       - name: Build TinAI desktop executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --collect-all truststore --add-data "corpora.json;." tinai_gui.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name TinAI --collect-all truststore --add-data "corpora.json;." --add-data "models/tinai_model.json;models" tinai_gui.py
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4

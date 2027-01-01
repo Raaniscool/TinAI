@@ -121,24 +121,67 @@ def rank_association_starts(
     return sorted(ranked, key=lambda item: (-item[0], item[1]))
 
 
+def ordered_association_starts(
+    ranked: list[tuple[float, str]],
+    max_candidates: int = 12,
+) -> list[list[str]]:
+    """Return promising learned openings in weighted random order, without repeats."""
+    if not ranked or max_candidates <= 0:
+        return []
+    best_score = ranked[0][0]
+    candidates = [
+        item for item in ranked[:max_candidates]
+        if item[0] >= best_score * 0.85
+    ]
+    ordered: list[list[str]] = []
+    while candidates:
+        weights = [max(1, int(score * 1000)) for score, _ in candidates]
+        selected_index = random.choices(
+            range(len(candidates)), weights=weights, k=1
+        )[0]
+        _, prefix_text = candidates.pop(selected_index)
+        prefix = prefix_text.split(SEPARATOR)
+        if len(prefix) >= 2:
+            ordered.append(prefix)
+    return ordered
+
+
 def choose_association_start(
     ranked: list[tuple[float, str]],
 ) -> list[str] | None:
-    if not ranked:
+    """Choose one promising opening; retained as a small public helper."""
+    candidates = ordered_association_starts(ranked, max_candidates=1)
+    return candidates[0] if candidates else None
+
+
+def _generate_from_prefix(
+    corpora: dict[str, Any],
+    genre: str,
+    prefix: list[str],
+    max_words: int,
+) -> str | None:
+    generated = list(prefix)
+    context = (generated[-2], generated[-1])
+    word_count = sum(
+        token not in (".", "!", "?", ",", ";", ":")
+        for token in generated
+    )
+
+    while word_count < max_words:
+        token = next_word(corpora, genre, context)
+        if token is None or token == START:
+            break
+        generated.append(token)
+        if token not in (".", "!", "?", ",", ";", ":"):
+            word_count += 1
+        if token in (".", "!", "?"):
+            break
+        context = (context[1], token)
+
+    # A reply is returned only if the learned chain reaches observed punctuation.
+    if not generated or generated[-1] not in (".", "!", "?"):
         return None
-    best_score = ranked[0][0]
-    # Keep a small set of similarly relevant openings for natural variation without
-    # letting a weak accidental match overwhelm the strongest association.
-    near_best = [
-        item for item in ranked[:12]
-        if item[0] >= best_score * 0.85
-    ]
-    if not near_best:
-        near_best = ranked[:1]
-    weights = [max(1, int(score * 1000)) for score, _ in near_best]
-    selected = random.choices(near_best, weights=weights, k=1)[0][1]
-    prefix = selected.split(SEPARATOR)
-    return prefix if len(prefix) >= 2 else None
+    return format_tokens(generated)
 
 
 def generate_reply(
@@ -176,29 +219,14 @@ def generate_reply(
         selected_genre = genre
         ranked = rank_association_starts(corpora[selected_genre], prompt_tokens)
 
-    prefix = choose_association_start(ranked)
-    if not prefix:
-        return None
+    # Some high-ranking openings have incomplete transition chains. Try other
+    # similarly relevant learned openings before declaring that no reply is available.
+    for prefix in ordered_association_starts(ranked):
+        reply = _generate_from_prefix(corpora, selected_genre, prefix, max_words)
+        if reply is not None:
+            return reply
+    return None
 
-    generated = list(prefix)
-    context = (generated[-2], generated[-1])
-    word_count = sum(token not in (".", "!", "?", ",", ";", ":") for token in generated)
-
-    while word_count < max_words:
-        token = next_word(corpora, selected_genre, context)
-        if token is None or token == START:
-            break
-        generated.append(token)
-        if token not in (".", "!", "?", ",", ";", ":"):
-            word_count += 1
-        if token in (".", "!", "?"):
-            break
-        context = (context[1], token)
-
-    # Do not disguise an unfinished transition chain as a complete sentence.
-    if not generated or generated[-1] not in (".", "!", "?"):
-        return None
-    return format_tokens(generated)
 
 def print_model_info(model: dict[str, Any]) -> None:
     summary = model.get("summary", {})

@@ -5,6 +5,7 @@ are never downloaded as training data.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import ssl
@@ -48,6 +49,14 @@ def load_manifest(root: Path) -> dict[str, Any]:
     path = root / "corpora.json"
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def manifest_fingerprint(manifest: dict[str, Any]) -> str:
+    """Return a stable hash for the exact built-in corpus manifest."""
+    canonical = json.dumps(
+        manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 def download_book(book: dict[str, Any], raw_dir: Path) -> Path:
     book_id = int(book["id"])
@@ -345,6 +354,7 @@ def train_model(
     word_limit: int = BOOK_LIMIT,
     data_root: Path | None = None,
     extra_text_paths: Sequence[str | Path] | None = None,
+    pretrained: bool = False,
 ) -> Path:
     manifest = load_manifest(root)
     custom_corpus = build_custom_text_corpus(extra_text_paths, word_limit)
@@ -432,6 +442,8 @@ def train_model(
             for details in manifest.values()
             for book in details["books"]
         ),
+        "library_fingerprint": manifest_fingerprint(manifest),
+        "pretrained": bool(pretrained),
         "source": ("Project Gutenberg original plain-text ebooks + user-selected local TXT files" if custom_corpus else "Project Gutenberg original plain-text ebooks"),
     }
 
@@ -443,4 +455,13 @@ def train_model(
     return output_path
 
 if __name__ == "__main__":
-    train_model(Path(__file__).resolve().parent)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Train TinAI from its built-in corpus library.")
+    parser.add_argument(
+        "--pretrained",
+        action="store_true",
+        help="mark this model as the ready-to-use model bundled with the desktop app",
+    )
+    arguments = parser.parse_args()
+    train_model(Path(__file__).resolve().parent, pretrained=arguments.pretrained)

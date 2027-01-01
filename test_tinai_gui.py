@@ -1,12 +1,15 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 from tinai_gui import (
     DEFAULT_SETTINGS,
     GENRES,
+    TinAIApp,
     load_custom_txt_sources,
+    load_saved_model,
     save_custom_txt_sources,
     expected_book_ids,
     load_settings,
@@ -15,7 +18,7 @@ from tinai_gui import (
     save_settings,
     user_data_root,
 )
-from train import load_manifest
+from train import load_manifest, manifest_fingerprint
 
 
 class DesktopAppTests(unittest.TestCase):
@@ -31,7 +34,10 @@ class DesktopAppTests(unittest.TestCase):
         current_model = {
             "format_version": 2,
             "model_type": "word_trigram_markov_with_learned_associations",
-            "summary": {"book_ids": ids},
+            "summary": {
+                "book_ids": ids,
+                "library_fingerprint": manifest_fingerprint(load_manifest(resource_root())),
+            },
         }
         self.assertTrue(model_matches_current_library(current_model))
         self.assertFalse(model_matches_current_library({"summary": {"book_ids": ids}}))
@@ -39,6 +45,64 @@ class DesktopAppTests(unittest.TestCase):
             **current_model, "format_version": 1
         }))
         self.assertFalse(model_matches_current_library({"summary": {"book_ids": []}}))
+
+    def test_bundled_pretrained_model_is_installed_when_local_model_is_missing_or_stale(self):
+        manifest = load_manifest(resource_root())
+        model = {
+            "format_version": 2,
+            "model_type": "word_trigram_markov_with_learned_associations",
+            "corpora": {"fiction": {"associations": {}, "transitions": {}}},
+            "summary": {
+                "book_ids": expected_book_ids(),
+                "library_fingerprint": manifest_fingerprint(manifest),
+                "pretrained": True,
+            },
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            bundle_root = Path(folder) / "bundle"
+            packaged_model = bundle_root / "models" / "tinai_model.json"
+            packaged_model.parent.mkdir(parents=True)
+            (bundle_root / "corpora.json").write_text(json.dumps(manifest), encoding="utf-8")
+            packaged_model.write_text(json.dumps(model), encoding="utf-8")
+
+            for initial in (
+                None,
+                {
+                    "format_version": 2,
+                    "model_type": "word_trigram_markov_with_learned_associations",
+                    "corpora": {"old": {}},
+                    "summary": {"book_ids": [1]},
+                },
+            ):
+                local_path = Path(folder) / ("missing" if initial is None else "stale") / "tinai_model.json"
+                if initial is not None:
+                    local_path.parent.mkdir(parents=True)
+                    local_path.write_text(json.dumps(initial), encoding="utf-8")
+                with patch("tinai_gui.RESOURCE_ROOT", bundle_root), patch("tinai_gui.MODEL_PATH", local_path):
+                    loaded = load_saved_model()
+                self.assertEqual(loaded, model)
+                self.assertEqual(json.loads(local_path.read_text(encoding="utf-8")), model)
+
+    def test_no_reply_is_explained_in_chat_instead_of_being_silent(self):
+        app = object.__new__(TinAIApp)
+        app.prompt_var = MagicMock()
+        app.prompt_var.get.return_value = "a prompt with no match"
+        app.training = False
+        app.model = {"corpora": {"fiction": {}}}
+        app.chat_genre_var = MagicMock()
+        app.chat_genre_var.get.return_value = "All styles"
+        app.chat_reply_words_var = MagicMock()
+        app.chat_reply_words_var.get.return_value = "24"
+        app.status_var = MagicMock()
+        app._append = MagicMock()
+        with patch("tinai_gui.generate_reply", return_value=None):
+            app.send_message()
+        system_messages = [
+            call.args[1] for call in app._append.call_args_list
+            if call.args and call.args[0] == "System"
+        ]
+        self.assertEqual(len(system_messages), 1)
+        self.assertIn("couldn't find a complete learned sentence", system_messages[0])
 
     def test_settings_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
