@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tinai-windows-desktop-\${{ github.ref }}
+  group: tinai-windows-desktop-main
   cancel-in-progress: true
 
 jobs:
