@@ -7,6 +7,7 @@ import queue
 import shutil
 import sys
 import threading
+import subprocess
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -14,6 +15,7 @@ from typing import Any, Callable
 
 from tinai import generate_reply
 from train import BOOK_LIMIT, load_manifest, manifest_fingerprint, train_model
+from update_manager import current_version, download_update, get_latest_release, is_newer_version
 
 GENRES = {
     "All styles": "all",
@@ -222,7 +224,7 @@ class TinAIApp(tk.Tk):
         self.minsize(900, 650)
         self.configure(bg="#101722")
 
-        self.events: queue.Queue[tuple[str, str]] = queue.Queue()
+        self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.model: dict[str, Any] | None = None
         self.training = False
         self.custom_txt_sources = load_custom_txt_sources()
@@ -242,6 +244,9 @@ class TinAIApp(tk.Tk):
         self.chat_genre_var = tk.StringVar(value=self.default_genre_var.get())
         self.chat_reply_words_var = tk.StringVar(value=str(self.settings["reply_words"]))
         self.status_var = tk.StringVar(value="Starting TinAI...")
+        self.app_version = current_version(RESOURCE_ROOT)
+        self.update_status_var = tk.StringVar(value=f"Installed version: {self.app_version}")
+        self.update_in_progress = False
         self.training_status_var = tk.StringVar(value="Ready to train")
         self.corpus_count_var = tk.StringVar(value=str(len(load_manifest(RESOURCE_ROOT))))
         self.book_count_var = tk.StringVar(value=str(self.training_total))
@@ -614,6 +619,21 @@ class TinAIApp(tk.Tk):
             wraplength=780,
         ).pack(anchor="w", pady=(7, 0))
 
+        updates = ttk.Frame(self.settings_tab, style="Panel.TFrame", padding=15)
+        updates.pack(fill="x", pady=(0, 10))
+        ttk.Label(updates, text="TinAI updates", style="Panel.TLabel", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(
+            updates,
+            text="Check GitHub for the newest desktop version. Your local model, settings, and chat data are kept.",
+            style="Panel.TLabel",
+            wraplength=780,
+        ).pack(anchor="w", pady=(4, 8))
+        update_row = ttk.Frame(updates, style="Panel.TFrame")
+        update_row.pack(fill="x")
+        ttk.Label(update_row, textvariable=self.update_status_var, style="Panel.TLabel").pack(side="left", fill="x", expand=True)
+        self.update_button = ttk.Button(update_row, text="Check for updates", style="Accent.TButton", command=self.check_for_updates)
+        self.update_button.pack(side="right")
+
         actions = ttk.Frame(self.settings_tab)
         actions.pack(fill="x", pady=(5, 0))
         ttk.Button(actions, text="Save settings", style="Accent.TButton", command=self.save_settings_from_ui).pack(side="left")
@@ -907,6 +927,32 @@ class TinAIApp(tk.Tk):
                     self.status_var.set("Training completed successfully")
                     self.notebook.select(self.chat_tab)
                     messagebox.showinfo("TinAI", "Training completed. Your updated model is ready to chat.")
+                elif kind == "update_status":
+                    self.update_status_var.set(str(value))
+                elif kind == "update_none":
+                    self.update_in_progress = False
+                    self.update_button.configure(state="normal")
+                    self.update_status_var.set(f"You're up to date | Version {self.app_version}")
+                    messagebox.showinfo("TinAI updates", f"You already have the latest version ({self.app_version}).")
+                elif kind == "update_ready":
+                    self.update_in_progress = False
+                    self.update_status_var.set(f"Version {value['version']} downloaded and verified")
+                    install = messagebox.askyesno(
+                        "TinAI update ready",
+                        f"TinAI {value['version']} is ready to install.\n\n"
+                        "TinAI will close, replace its program file, and reopen. "
+                        "Your local data and model will be preserved. Install now?",
+                    )
+                    if install:
+                        self._launch_update(value)
+                    else:
+                        self.update_button.configure(state="normal")
+                        self.update_status_var.set(f"Update ready to install | Version {value['version']}")
+                elif kind == "update_error":
+                    self.update_in_progress = False
+                    self.update_button.configure(state="normal")
+                    self.update_status_var.set("Update check failed")
+                    messagebox.showerror("TinAI update", str(value))
                 elif kind == "training_error":
                     self.training = False
                     self.train_button.configure(state="normal")
@@ -1002,6 +1048,64 @@ class TinAIApp(tk.Tk):
             messagebox.showerror("Export failed", str(exc))
         else:
             self.status_var.set(f"Conversation exported to {path.name}")
+
+    def check_for_updates(self) -> None:
+        if self.update_in_progress:
+            return
+        if not getattr(sys, "frozen", False) or sys.platform != "win32":
+            messagebox.showinfo(
+                "TinAI updates",
+                "The built-in updater is available in the packaged Windows desktop version.",
+            )
+            return
+        self.update_in_progress = True
+        self.update_button.configure(state="disabled")
+        self.update_status_var.set("Checking GitHub for updates...")
+        threading.Thread(target=self._update_worker, daemon=True).start()
+
+    def _update_worker(self) -> None:
+        try:
+            release = get_latest_release()
+            if not is_newer_version(release["version"], self.app_version):
+                self.events.put(("update_none", release["version"]))
+                return
+            self.events.put(("update_status", f"Downloading TinAI {release['version']}..."))
+            downloaded = download_update(release, DATA_ROOT / "updates")
+            self.events.put(("update_ready", downloaded))
+        except Exception as exc:
+            self.events.put(("update_error", str(exc)))
+
+    def _launch_update(self, update: dict[str, str]) -> None:
+        if not getattr(sys, "frozen", False) or sys.platform != "win32":
+            self.update_button.configure(state="normal")
+            messagebox.showerror("TinAI update", "Automatic installation requires the packaged Windows app.")
+            return
+        updater_path = Path(update["updater"])
+        executable_path = Path(update["executable"])
+        if not updater_path.is_file() or not executable_path.is_file():
+            self.update_button.configure(state="normal")
+            messagebox.showerror("TinAI update", "The verified update files could not be found.")
+            return
+        try:
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            subprocess.Popen(
+                [
+                    str(updater_path),
+                    "--pid", str(os.getpid()),
+                    "--target", str(Path(sys.executable).resolve()),
+                    "--staged", str(executable_path.resolve()),
+                    "--sha256", update["sha256"],
+                ],
+                cwd=str(DATA_ROOT),
+                creationflags=flags,
+                close_fds=True,
+            )
+        except OSError as exc:
+            self.update_button.configure(state="normal")
+            messagebox.showerror("TinAI update", f"Could not start the installer: {exc}")
+            return
+        self._persist_chat_history()
+        self.destroy()
 
     def save_settings_from_ui(self) -> None:
         self.settings.update({
