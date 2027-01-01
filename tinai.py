@@ -38,10 +38,18 @@ def load_model() -> dict[str, Any]:
         )
     with MODEL_PATH.open("r", encoding="utf-8") as handle:
         model = json.load(handle)
+    corpora = model.get("corpora")
     if (
         model.get("format_version") != 4
         or model.get("model_type") != "sentence_retrieval_with_fourgram_markov_baseline"
-        or not model.get("corpora")
+        or not isinstance(corpora, dict)
+        or not corpora
+        or any(
+            not isinstance(part, dict)
+            or not isinstance(part.get("sentence_index"), list)
+            or not isinstance(part.get("sentence_document_frequency"), dict)
+            for part in corpora.values()
+        )
     ):
         raise ValueError("This TinAI build needs a newly trained association model. Open Training and train again.")
     return model
@@ -417,13 +425,13 @@ def rank_sentence_candidates(
         bigram_fraction = 0.0
         if query_bigrams:
             bigram_hits = sum(
-                _contains_token_sequence(tokens, bigram)
+                _contains_token_sequence(lexical_tokens, bigram)
                 for bigram in query_bigrams
             )
             bigram_fraction = bigram_hits / len(query_bigrams)
         phrase_match = float(
             len(prompt) >= 2
-            and _contains_token_sequence(tokens, tuple(prompt))
+            and _contains_token_sequence(lexical_tokens, tuple(prompt))
         )
 
         score = (
