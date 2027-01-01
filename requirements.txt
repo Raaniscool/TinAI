@@ -1,3 +1,4 @@
-# TinAI's runtime uses only the Python standard library.
-# PyInstaller is used only when building the standalone Windows executable.
+# truststore lets TinAI validate HTTPS with the operating system's trusted CA store.
+# PyInstaller is used to build the standalone Windows executable.
+truststore>=0.10.4,<0.11
 pyinstaller>=6.0
