@@ -1,7 +1,6 @@
 import unittest
 
 from evaluate_tinai import EXPECTED_PROMPT_COUNT, evaluate_model, parse_evaluation_prompts
-from train import tokenize
 
 
 class EvaluationRunnerTests(unittest.TestCase):
