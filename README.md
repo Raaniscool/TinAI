@@ -36,7 +36,7 @@ Project Gutenberg labels the listed texts public domain in the United States. Co
 py tinai.py            # interactive menu
 py tinai.py --train    # download books and train
 py tinai.py --chat     # open chat (requires a trained model)
-py tinai.py --genre fiction
+py tinai.py --chat --genre fiction
 ```
 
 Genres: `all`, `fiction`, `drama`, `civic_essays`, `expository`.
