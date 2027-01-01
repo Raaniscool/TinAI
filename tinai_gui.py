@@ -176,7 +176,10 @@ def load_saved_model() -> dict[str, Any] | None:
 
         MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
         temporary = MODEL_PATH.with_suffix(MODEL_PATH.suffix + ".tmp")
-        shutil.copyfile(bundled_path, temporary)
+        temporary.write_text(
+            json.dumps(bundled_model, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
         temporary.replace(MODEL_PATH)
         return bundled_model
 
