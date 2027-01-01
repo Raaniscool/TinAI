@@ -262,7 +262,7 @@ class GenerationTests(unittest.TestCase):
         ranked = rank_association_starts(corpus, ["please", "butter", "fat"])
         self.assertEqual(ranked[0][1], opening)
 
-    def test_retrieval_ignores_question_and_function_words(self):
+    def test_retrieval_ignores_question_and_function_words_when_content_exists(self):
         corpus = {
             "sentence_count": 100,
             "associations": {
@@ -271,12 +271,71 @@ class GenerationTests(unittest.TestCase):
                 "plants": [["plants" + SEPARATOR + "need", 1]],
             },
         }
-        self.assertEqual(
-            rank_association_starts(corpus, ["why", "what", "is", "the"]),
-            [],
-        )
         ranked = rank_association_starts(corpus, ["why", "plants"])
         self.assertEqual(ranked[0][1], "plants" + SEPARATOR + "need")
+        self.assertNotIn("why" + SEPARATOR + "milk", [prefix for _, prefix in ranked])
+
+    def test_stopword_only_prompt_uses_its_most_informative_learned_word(self):
+        corpus = {
+            "sentence_count": 100,
+            "associations": {
+                "how": [["how" + SEPARATOR + "are" + SEPARATOR + "you", 1]],
+                "are": [["are" + SEPARATOR + "you" + SEPARATOR + "well", 40]],
+                "you": [["you" + SEPARATOR + "are" + SEPARATOR + "well", 60]],
+            },
+        }
+        ranked = rank_association_starts(corpus, ["how", "are", "you"])
+        self.assertTrue(ranked)
+        self.assertEqual(
+            ranked[0][1],
+            "how" + SEPARATOR + "are" + SEPARATOR + "you",
+        )
+
+    def test_all_styles_prioritizes_dialogue_for_short_social_prompts(self):
+        model = {
+            "corpora": {
+                "fiction": {
+                    "sentence_count": 100,
+                    "associations": {"hello": [["hello" + SEPARATOR + "old" + SEPARATOR + "chap", 1]]},
+                    "transitions": {"old" + SEPARATOR + "chap": [[".", 1]]},
+                },
+                "humorous_conversation": {
+                    "sentence_count": 100,
+                    "associations": {"hello": [["hello" + SEPARATOR + "there" + SEPARATOR + "friend", 1]]},
+                    "transitions": {"there" + SEPARATOR + "friend": [["!", 1]]},
+                },
+            }
+        }
+        self.assertEqual(
+            generate_reply(model, "Hello", genre="all"),
+            "Hello there friend!",
+        )
+
+    def test_all_styles_tries_another_genre_when_the_top_match_is_incomplete(self):
+        model = {
+            "corpora": {
+                "strong_but_broken": {
+                    "sentence_count": 100,
+                    "associations": {
+                        "plants": [["plants" + SEPARATOR + "need" + SEPARATOR + "sunlight", 3]],
+                    },
+                    "transitions": {},
+                },
+                "weaker_but_complete": {
+                    "sentence_count": 100,
+                    "associations": {
+                        "plants": [["plants" + SEPARATOR + "grow" + SEPARATOR + "outside", 1]],
+                    },
+                    "transitions": {
+                        "grow" + SEPARATOR + "outside": [[".", 1]],
+                    },
+                },
+            }
+        }
+        self.assertEqual(
+            generate_reply(model, "plants", genre="all"),
+            "Plants grow outside.",
+        )
 
     def test_all_styles_prefers_the_strongest_retrieval_match(self):
         weak_prefix = "plants" + SEPARATOR + "are"
