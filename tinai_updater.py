@@ -22,17 +22,29 @@ def sha256_file(path: Path) -> str:
 def wait_for_process_exit(pid: int, timeout_seconds: int = 120) -> None:
     if os.name != "nt":
         raise RuntimeError("The TinAI self-updater currently supports Windows only.")
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
     synchronize = 0x00100000
-    handle = ctypes.windll.kernel32.OpenProcess(synchronize, False, pid)
+    handle = kernel32.OpenProcess(synchronize, False, pid)
     if not handle:
-        # The parent may already have exited before this helper was scheduled.
-        return
+        error = ctypes.get_last_error()
+        if error == 87:  # ERROR_INVALID_PARAMETER: the parent process has already exited.
+            return
+        raise OSError(error, "Could not safely wait for TinAI to close.")
     try:
-        result = ctypes.windll.kernel32.WaitForSingleObject(handle, timeout_seconds * 1000)
+        result = kernel32.WaitForSingleObject(handle, timeout_seconds * 1000)
         if result != 0:
             raise TimeoutError("TinAI did not close in time. The update was not installed.")
     finally:
-        ctypes.windll.kernel32.CloseHandle(handle)
+        kernel32.CloseHandle(handle)
 
 
 def apply_update(pid: int, target: Path, staged: Path, expected_sha256: str) -> None:
