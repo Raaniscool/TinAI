@@ -11,8 +11,8 @@ TinAI.exe is a graphical desktop application. Double-click it to open its own wi
 1. Open the [GitHub Actions page](https://github.com/Raaniscool/TinAI/actions) and select the latest successful **Build TinAI Windows Desktop App** run.
 2. Download the **TinAI-Windows-Desktop** artifact and extract the ZIP.
 3. Double-click TinAI.exe.
-4. Click **Train TinAI**. The first run downloads the 47 selected plain-text books, so it needs internet access.
-5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline.
+4. Click **Train TinAI**. The first run downloads the 47 selected plain-text books, so it needs internet access. It reuses any source files already saved locally.
+5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline. If you already trained an earlier TinAI build, press Train TinAI once in this updated version to replace the older model with the expanded 19-corpus model.
 
 The source texts and trained model are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. This lets the app work even when the EXE is in your Downloads folder.
 
