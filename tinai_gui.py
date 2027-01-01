@@ -156,6 +156,24 @@ def load_saved_model() -> dict[str, Any] | None:
                 "The bundled pretrained model does not match the corpus library in this app. "
                 "Rebuild the desktop app so its model and corpus files are from the same version."
             )
+        # Preserve the user's separately trained TXT corpus when the built-in
+        # Gutenberg library changes between desktop releases.
+        if local_model:
+            local_corpora = local_model.get("corpora", {})
+            custom_corpus = local_corpora.get("custom_texts") if isinstance(local_corpora, dict) else None
+            if isinstance(custom_corpus, dict):
+                bundled_model["corpora"]["custom_texts"] = custom_corpus
+                bundled_summary = dict(bundled_model.get("summary", {}))
+                custom_files = custom_corpus.get("source_files", [])
+                custom_words = int(custom_corpus.get("training_words", 0))
+                bundled_summary["books"] = int(bundled_summary.get("books", 0)) + int(custom_corpus.get("book_count", 0))
+                bundled_summary["training_words"] = int(bundled_summary.get("training_words", 0)) + custom_words
+                bundled_summary["genres"] = len(bundled_model["corpora"])
+                bundled_summary["custom_text_files"] = custom_files
+                bundled_summary["custom_text_training_words"] = custom_words
+                bundled_summary["source"] = "Project Gutenberg original plain-text ebooks + user-selected local TXT files"
+                bundled_model["summary"] = bundled_summary
+
         MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
         temporary = MODEL_PATH.with_suffix(MODEL_PATH.suffix + ".tmp")
         shutil.copyfile(bundled_path, temporary)
