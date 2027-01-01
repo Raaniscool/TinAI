@@ -103,13 +103,13 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(custom.read_text(encoding="utf-8"), "Local words teach TinAI patterns.")
     def test_manifest_has_many_distinct_corpora_and_unique_sources(self):
         manifest = load_manifest(Path(__file__).resolve().parent)
-        self.assertEqual(len(manifest), 19)
+        self.assertEqual(len(manifest), 21)
         source_ids = [
             book["id"]
             for corpus in manifest.values()
             for book in corpus["books"]
         ]
-        self.assertEqual(len(source_ids), 47)
+        self.assertEqual(len(source_ids), 70)
         self.assertEqual(len(source_ids), len(set(source_ids)))
         for corpus in manifest.values():
             self.assertTrue(corpus["description"])
