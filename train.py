@@ -16,6 +16,7 @@ from typing import Any
 
 START = "<START>"
 SEPARATOR = "\u241f"
+PUNCTUATION = {".", "!", "?", ",", ";", ":"}
 USER_AGENT = "TinAI/0.1 (local educational language-model experiment)"
 BOOK_LIMIT = 25_000
 
@@ -98,16 +99,27 @@ def add_book_counts(
     seen_words = 0
     seen_sentences = 0
     for sequence in sentence_sequences(text):
-        content_length = len(sequence) - 2
-        if seen_words >= word_limit:
+        remaining = word_limit - seen_words
+        if remaining <= 0:
             break
-        if seen_words + content_length > word_limit:
-            sequence = sequence[: 2 + (word_limit - seen_words)]
-            content_length = len(sequence) - 2
+
+        # Count lexical words, not punctuation, toward the per-book cap.
+        kept_tokens = 0
+        kept_words = 0
+        for token in sequence[2:]:
+            if token not in PUNCTUATION and kept_words >= remaining:
+                break
+            kept_tokens += 1
+            if token not in PUNCTUATION:
+                kept_words += 1
+
+        sequence = sequence[: 2 + kept_tokens]
+        if kept_words == 0:
+            continue
         for index in range(2, len(sequence)):
             context = sequence[index - 2] + SEPARATOR + sequence[index - 1]
             transitions.setdefault(context, Counter())[sequence[index]] += 1
-        seen_words += content_length
+        seen_words += kept_words
         seen_sentences += 1
     return seen_words, seen_sentences
 
