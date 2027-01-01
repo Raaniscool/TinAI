@@ -34,6 +34,11 @@ class CorpusTests(unittest.TestCase):
         start_key = START + SEPARATOR + START
         self.assertIn(start_key, transitions)
 
+    def test_word_limit_does_not_count_punctuation(self):
+        transitions = {}
+        words, _ = add_book_counts(transitions, "One, small sentence.", 3)
+        self.assertEqual(words, 3)
+
 
 class GenerationTests(unittest.TestCase):
     def test_toy_model_generates_a_sentence(self):
