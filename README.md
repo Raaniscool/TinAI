@@ -11,8 +11,8 @@ TinAI.exe is a graphical desktop application. Double-click it to open its own wi
 1. Open the [GitHub Actions page](https://github.com/Raaniscool/TinAI/actions) and select the latest successful **Build TinAI Windows Desktop App** run.
 2. Download the **TinAI-Windows-Desktop** artifact and extract the ZIP.
 3. Double-click TinAI.exe.
-4. Click **Train TinAI**. The first run downloads the 47 selected plain-text books, so it needs internet access. It reuses any source files already saved locally.
-5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline. If you already trained an earlier TinAI build, press Train TinAI once in this updated version to replace the older model with the expanded 19-corpus model.
+4. Click **Train TinAI**. The first run downloads the 70 selected plain-text books, so it needs internet access. It reuses any source files already saved locally.
+5. When training finishes, chat in the conversation panel. Later launches load the saved model and work offline. If you already trained an earlier TinAI build, press Train TinAI once in this updated version to replace the older model with the expanded 21-corpus model.
 
 The source texts and trained model are stored in %LOCALAPPDATA%\\TinAI\\, not beside the executable. This lets the app work even when the EXE is in your Downloads folder.
 
@@ -22,7 +22,7 @@ The TinAI desktop window is organized into five tabs:
 
 - **Chat:** conversation window, corpus/style selector, reply-size selector, clear and export controls.
 - **Training:** full-library training button, file-by-file progress, and a live training log. You can also browse for multiple local `.txt` documents in File Explorer. Selected files are remembered between launches and added as a separate **My TXT documents** corpus; each file contributes up to 8,000 words.
-- **Corpora:** browse all 19 categories and inspect every source book and author/translator.
+- **Corpora:** browse all 21 categories and inspect every source book and author/translator.
 - **Settings:** Dark/Light theme, default corpus, reply length, local chat-history saving, and training confirmation.
 - **Model:** trained book/word/context statistics, source-library version status, and model storage location.
 
@@ -30,9 +30,9 @@ Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history
 
 ## The training library
 
-TinAI now has **19 separate corpora containing 47 unique books**. They cover narrative fiction, drama, civic essays, general exposition, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing, astronomy, social observation, economics, cooking, English grammar, biology, and history.
+TinAI now has **21 separate corpora containing 70 unique books**. They cover narrative fiction, drama, civic essays, general exposition, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing, astronomy, social observation, economics, cooking, English grammar, biology, history, humorous conversation, and everyday/adventure fiction.
 
-Each book is capped at 8,000 training words. Each corpus gets its own transition table. When TinAI is set to All styles, it selects one corpus for an entire reply instead of mixing styles word by word. This keeps a large book from dominating the model and makes the corpora independently selectable.
+Each book is capped at 8,000 training words, giving a maximum of 560,000 built-in training words (the actual total depends on usable source text). Each corpus gets its own transition table. When TinAI is set to All styles, it selects one corpus for an entire reply instead of mixing styles word by word. This keeps a large book from dominating the model and makes the corpora independently selectable.
 
 See CORPORA.md for every title, human author or translator, eBook ID, source page, and data-handling notes.
 
