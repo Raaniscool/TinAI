@@ -1,6 +1,6 @@
 # TinAI corpus library and provenance
 
-TinAI currently uses 19 distinct corpora containing 47 unique Project Gutenberg books. The groups were chosen to expose the learner to different forms of English rather than simply multiplying similar novels.
+TinAI currently uses 21 distinct corpora containing 70 unique Project Gutenberg books. The groups expose the learner to different forms of English, with added emphasis on conversational writing, everyday interactions, character dialogue, and accessible fiction. Each book contributes up to 8,000 lexical words during training. Sources are original Project Gutenberg plain-text editions; verify local copyright status outside the United States.
 
 ## Corpus overview
 
@@ -25,6 +25,8 @@ TinAI currently uses 19 distinct corpora containing 47 unique Project Gutenberg 
 | english grammar and style | English grammar and writing instruction. Adds sentence structure, punctuation terminology, usage explanations, and editorial language. | 2 |
 | biology and evolution | Biology and evolutionary science. Adds scientific argument, observation, classification, comparison, and specialist explanatory vocabulary. | 2 |
 | historical narrative | Historical narrative and historical analysis. Adds chronology, accounts of past societies, cause-and-effect explanations, and historical description. | 2 |
+| humorous conversation | Humorous conversational writing, comic exchanges, fictional letters, and social banter. Adds everyday turn-taking, informal reactions, jokes, interruptions, and more natural spoken phrasing. | 7 |
+| everyday adventure fiction | Accessible, character-driven fiction, coming-of-age stories, family life, friendship, and adventure. Adds simpler dialogue, everyday interactions, varied narrative voices, and a broader range of sentence patterns. | 16 |
 
 ## Complete source inventory
 
@@ -170,22 +172,39 @@ Historical narrative and historical analysis. Adds chronology, accounts of past 
 - **#7142: The History of the Peloponnesian War** — Thucydides; translated by Richard Crawley. https://www.gutenberg.org/ebooks/7142
 - **#7131: The History of the United States from 1492 to 1910, Volume 1** — Julian Hawthorne. https://www.gutenberg.org/ebooks/7131
 
-## Human-authorship and cleaning rules
+### humorous conversation
 
-1. The downloader requests Project Gutenberg's plain-text ebook files. It does not download HTML catalogue pages.
-2. The catalogue's automatically generated summaries are never used as training text.
-3. The source works were written by human authors. Where a work is translated, compiled, or edited, the English-language translator, collector, or editor is identified in the inventory when known.
-4. The trainer removes the standard Project Gutenberg start/end boilerplate before tokenization.
-5. Each source book is capped at 8,000 lexical words for this initial run. Punctuation does not consume the word cap.
-6. Each corpus receives a separate transition table. All-styles generation chooses one corpus for a complete reply, so a large source cannot swamp every other style.
+Humorous conversational writing, comic exchanges, fictional letters, and social banter. Adds everyday turn-taking, informal reactions, jokes, interruptions, and more natural spoken phrasing.
 
-## Rights and historical caveats
+- **#18207: Coffee and Repartee** — John Kendrick Bangs. https://www.gutenberg.org/ebooks/18207
+- **#18881: The Idiot** — John Kendrick Bangs. https://www.gutenberg.org/ebooks/18881
+- **#2353: Tea-Table Talk** — Jerome K. Jerome. https://www.gutenberg.org/ebooks/2353
+- **#1920: Billy Baxter's Letters** — William J. Kountz, Jr.. https://www.gutenberg.org/ebooks/1920
+- **#1991: Old Friends: Essays in Epistolary Parody** — Andrew Lang. https://www.gutenberg.org/ebooks/1991
+- **#10125: The Best Letters of Charles Lamb** — Charles Lamb; edited by Edward Gilpin Johnson. https://www.gutenberg.org/ebooks/10125
+- **#580: The Pickwick Papers** — Charles Dickens. https://www.gutenberg.org/ebooks/580
 
-The individual Project Gutenberg catalogue records for the selected editions label them public domain in the United States. That is not a worldwide legal conclusion. Check local law before downloading or redistributing texts outside the United States. Project Gutenberg's own license and trademark conditions are separate from the underlying copyright status:
+### everyday adventure fiction
 
-- https://www.gutenberg.org/policy/license.html
-- https://www.gutenberg.org/policy/permission.html
+Accessible, character-driven fiction, coming-of-age stories, family life, friendship, and adventure. Adds simpler dialogue, everyday interactions, varied narrative voices, and a broader range of sentence patterns.
 
-Older writing may contain outdated scientific views, dated social assumptions, dialect spellings, or prejudiced language. Those patterns are present because the goal is to learn from real historical writing, not to endorse every claim in the source.
+- **#74: The Adventures of Tom Sawyer, Complete** — Mark Twain. https://www.gutenberg.org/ebooks/74
+- **#45: Anne of Green Gables** — L. M. Montgomery. https://www.gutenberg.org/ebooks/45
+- **#16: Peter Pan: Peter and Wendy** — J. M. Barrie. https://www.gutenberg.org/ebooks/16
+- **#289: The Wind in the Willows** — Kenneth Grahame. https://www.gutenberg.org/ebooks/289
+- **#146: A Little Princess** — Frances Hodgson Burnett. https://www.gutenberg.org/ebooks/146
+- **#17396: The Secret Garden** — Frances Hodgson Burnett. https://www.gutenberg.org/ebooks/17396
+- **#271: Black Beauty: The Autobiography of a Horse** — Anna Sewell. https://www.gutenberg.org/ebooks/271
+- **#236: The Jungle Book** — Rudyard Kipling. https://www.gutenberg.org/ebooks/236
+- **#120: Treasure Island** — Robert Louis Stevenson. https://www.gutenberg.org/ebooks/120
+- **#308: Three Men in a Boat (To Say Nothing of the Dog)** — Jerome K. Jerome. https://www.gutenberg.org/ebooks/308
+- **#46: A Christmas Carol** — Charles Dickens. https://www.gutenberg.org/ebooks/46
+- **#12: Through the Looking-Glass** — Lewis Carroll. https://www.gutenberg.org/ebooks/12
+- **#1874: The Railway Children** — E. Nesbit. https://www.gutenberg.org/ebooks/1874
+- **#215: The Call of the Wild** — Jack London. https://www.gutenberg.org/ebooks/215
+- **#1448: Heidi** — Johanna Spyri; translated into English. https://www.gutenberg.org/ebooks/1448
+- **#55: The Wonderful Wizard of Oz** — L. Frank Baum. https://www.gutenberg.org/ebooks/55
 
-Downloaded source files are stored locally under data/raw/ and are not committed to this repository by default. The trained model is stored under models/ in the user's local TinAI data folder when using the desktop app.
+## Training limits
+
+The current per-book cap is 8,000 lexical words. With 70 built-in books, the maximum built-in training volume is 560,000 lexical words. The actual amount is lower whenever a source contains fewer usable words. User-selected TXT files are a separate corpus and each file has the same per-file cap.
