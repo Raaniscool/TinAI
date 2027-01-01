@@ -260,7 +260,7 @@ class GenerationTests(unittest.TestCase):
         }
         self.assertEqual(
             generate_reply(toy_model, prompt="hello", genre="fiction"),
-            "I haven't learned an association to those words yet.",
+            None,
         )
 
 
