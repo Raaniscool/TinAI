@@ -1,8 +1,10 @@
+import json
 import ssl
 import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest.mock import patch
 
 from train import (
     BOOK_LIMIT,
@@ -16,6 +18,7 @@ from train import (
     load_manifest,
     strip_gutenberg_boilerplate,
     tokenize,
+    train_model,
 )
 from tinai import generate_reply
 
@@ -66,6 +69,38 @@ class CorpusTests(unittest.TestCase):
                 build_custom_text_corpus([wrong_type])
             with self.assertRaises(RuntimeError):
                 build_custom_text_corpus([empty])
+    def test_train_model_includes_user_txt_as_a_separate_corpus(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "project"
+            root.mkdir()
+            data_root = Path(folder) / "tinai_data"
+            manifest = {
+                "fiction": {
+                    "description": "Fixture corpus",
+                    "books": [{"id": 7, "title": "Fixture book", "author": "Tester"}],
+                }
+            }
+            (root / "corpora.json").write_text(json.dumps(manifest), encoding="utf-8")
+            custom = Path(folder) / "my_notes.txt"
+            custom.write_text("Local words teach TinAI patterns.", encoding="utf-8")
+
+            def fake_download(book, raw_dir):
+                raw_dir.mkdir(parents=True, exist_ok=True)
+                source = raw_dir / f"{book['id']}.txt"
+                source.write_text("A built in sample sentence.", encoding="utf-8")
+                return source
+
+            with patch("train.download_book", side_effect=fake_download):
+                model_path = train_model(root, data_root=data_root, extra_text_paths=[custom])
+
+            model = json.loads(model_path.read_text(encoding="utf-8"))
+            self.assertIn("fiction", model["corpora"])
+            self.assertIn("custom_texts", model["corpora"])
+            self.assertEqual(model["summary"]["books"], 2)
+            self.assertEqual(model["summary"]["gutenberg_books"], 1)
+            self.assertEqual(model["summary"]["custom_text_files"], ["my_notes.txt"])
+            self.assertEqual(model["summary"]["source"], "Project Gutenberg original plain-text ebooks + user-selected local TXT files")
+            self.assertEqual(custom.read_text(encoding="utf-8"), "Local words teach TinAI patterns.")
     def test_manifest_has_many_distinct_corpora_and_unique_sources(self):
         manifest = load_manifest(Path(__file__).resolve().parent)
         self.assertEqual(len(manifest), 19)
