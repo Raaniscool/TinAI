@@ -17,7 +17,7 @@ def app_root() -> Path:
 
 ROOT = app_root()
 MODEL_PATH = ROOT / "models" / "tinai_model.json"
-GENRES = ("all", "fiction", "drama", "civic_essays", "expository", "memoirs_and_life_writing", "diaries_and_journals", "letters_and_correspondence", "travel_and_exploration", "philosophy_and_ethics", "poetry", "folklore_and_fables", "nature_and_field_observation", "astronomy_and_space_science", "social_observation", "economics_and_commerce", "cooking_and_food_writing", "english_grammar_and_style", "biology_and_evolution", "historical_narrative")
+GENRES = ("all", "fiction", "drama", "civic_essays", "expository", "memoirs_and_life_writing", "diaries_and_journals", "letters_and_correspondence", "travel_and_exploration", "philosophy_and_ethics", "poetry", "folklore_and_fables", "nature_and_field_observation", "astronomy_and_space_science", "social_observation", "economics_and_commerce", "cooking_and_food_writing", "english_grammar_and_style", "biology_and_evolution", "historical_narrative", "custom_texts")
 
 def load_model() -> dict[str, Any]:
     if not MODEL_PATH.exists():
