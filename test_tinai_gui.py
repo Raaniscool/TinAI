@@ -22,11 +22,11 @@ class DesktopAppTests(unittest.TestCase):
     def test_genres_match_training_manifest(self):
         manifest = load_manifest(resource_root())
         self.assertEqual(set(GENRES.values()), {"all", "custom_texts", *manifest.keys()})
-        self.assertEqual(len(GENRES), 21)
+        self.assertEqual(len(GENRES), 23)
 
     def test_manifest_book_ids_are_expected_and_unique(self):
         ids = expected_book_ids()
-        self.assertEqual(len(ids), 47)
+        self.assertEqual(len(ids), 70)
         self.assertEqual(len(ids), len(set(ids)))
         self.assertTrue(model_matches_current_library({"summary": {"book_ids": ids}}))
         self.assertFalse(model_matches_current_library({"summary": {"book_ids": []}}))
