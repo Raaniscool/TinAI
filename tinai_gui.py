@@ -773,6 +773,7 @@ class TinAIApp(tk.Tk):
             return
         self.custom_txt_sources = []
         self._refresh_custom_source_list()
+
     def start_training(self) -> None:
         if self.training:
             return
