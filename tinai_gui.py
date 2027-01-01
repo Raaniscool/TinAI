@@ -105,15 +105,19 @@ def expected_book_ids() -> list[int]:
     )
 
 def model_matches_current_library(model: dict[str, Any]) -> bool:
-    return model.get("summary", {}).get("book_ids", []) == expected_book_ids()
+    return (
+        model.get("format_version") == 2
+        and model.get("model_type") == "word_trigram_markov_with_learned_associations"
+        and model.get("summary", {}).get("book_ids", []) == expected_book_ids()
+    )
 
 def load_saved_model() -> dict[str, Any] | None:
     if not MODEL_PATH.is_file():
         return None
     with MODEL_PATH.open("r", encoding="utf-8") as handle:
         model = json.load(handle)
-    if model.get("format_version") != 1 or not model.get("corpora"):
-        raise ValueError("The saved TinAI model is invalid. Train it again.")
+    if model.get("format_version") != 2 or not model.get("corpora"):
+        raise ValueError("This older TinAI model needs to be retrained with learned sentence associations.")
     return model
 
 def load_settings(path: Path = SETTINGS_PATH) -> dict[str, Any]:
