@@ -116,24 +116,94 @@ def tokenize(text: str) -> list[str]:
     # Keep words and sentence punctuation; discard headers' decorative symbols.
     return re.findall(r"[a-z]+(?:'[a-z]+)?|[.!?;,:]", text.lower())
 
-def sentence_sequences(text: str) -> list[list[str]]:
-    cleaned = strip_gutenberg_boilerplate(text)
+
+def clean_training_text(text: str, title: str | None = None, author: str | None = None) -> str:
+    """Remove Gutenberg wrappers and obvious title-page/catalog material conservatively."""
+    text = strip_gutenberg_boilerplate(text).replace("\r\n", "\n").replace("\r", "\n")
+    title_key = re.sub(r"[^a-z0-9]+", " ", (title or "").casefold()).strip()
+    author_key = re.sub(r"[^a-z0-9]+", " ", (author or "").casefold()).strip()
+    metadata_line = re.compile(
+        r"^(?:release date|posting date|language|produced by|transcribed by|"
+        r"proofread by|ebook|project gutenberg|copyright|publisher|"
+        r"illustrations? by|scanned by|prepared by)\b",
+        re.IGNORECASE,
+    )
+    structural_heading = re.compile(
+        r"^(?:(?:chapter|chap\.?|book|part|section|act|scene)\s+"
+        r"(?:[ivxlcdm]+|[0-9]+|one|two|three|four|five)\b.*|"
+        r"(?:contents|table of contents|list of illustrations|illustrations|index|"
+        r"preface|foreword|introduction|dedication|epigraph))$",
+        re.IGNORECASE,
+    )
+
+    output: list[str] = []
+    in_contents = False
+    for line_number, raw_line in enumerate(text.split("\n")):
+        line = raw_line.strip()
+        if not line:
+            if not in_contents:
+                output.append("")
+            continue
+
+        normalized = re.sub(r"[^a-z0-9]+", " ", line.casefold()).strip()
+        word_count = len(normalized.split())
+        if not normalized or re.fullmatch(r"[0-9]+", normalized):
+            continue
+
+        if re.fullmatch(r"(?:contents|table of contents|list of illustrations)", normalized):
+            in_contents = True
+            continue
+        if in_contents:
+            # TOC entries are short; resume only when an actual prose paragraph appears.
+            if word_count > 18 and re.search(r"[.!?]", line):
+                in_contents = False
+            else:
+                continue
+
+        if structural_heading.fullmatch(normalized):
+            continue
+        if line_number < 100 and (
+            metadata_line.match(line)
+            or (author_key and (normalized == author_key or normalized == f"by {author_key}"))
+            or (title_key and (normalized == title_key or (title_key in normalized and word_count <= 20)))
+            or (re.match(r"^by\s+", line, re.IGNORECASE) and word_count <= 12)
+        ):
+            continue
+        if line.startswith("***") or re.fullmatch(r"[\s*_=.-]{3,}", line):
+            continue
+        output.append(line)
+
+    # Gutenberg wraps prose to fixed-width lines. Join single newlines while preserving
+    # paragraph boundaries, which keeps sentence splitting from creating false contexts.
+    cleaned = "\n".join(output)
+    cleaned = re.sub(r"(?<!\n)\n(?!\n)", " ", cleaned)
+    return cleaned.strip()
+
+
+def sentence_sequences(
+    text: str, title: str | None = None, author: str | None = None
+) -> list[list[str]]:
+    cleaned = clean_training_text(text, title, author)
     sequences: list[list[str]] = []
-    # Split at sentence-ending punctuation so each sentence has a clean start state.
+    # Each sentence gets a fresh start state; transitions never cross sentence boundaries.
     for sentence in re.split(r"(?<=[.!?])\s+", cleaned):
         words = tokenize(sentence)
         if words:
             sequences.append([START, START, *words])
     return sequences
 
+
 def add_book_counts(
     transitions: dict[str, Counter[str]],
     text: str,
     word_limit: int,
+    associations: dict[str, Counter[str]] | None = None,
+    title: str | None = None,
+    author: str | None = None,
 ) -> tuple[int, int]:
     seen_words = 0
     seen_sentences = 0
-    for sequence in sentence_sequences(text):
+    for sequence in sentence_sequences(text, title, author):
         remaining = word_limit - seen_words
         if remaining <= 0:
             break
@@ -151,9 +221,25 @@ def add_book_counts(
         sequence = sequence[: 2 + kept_tokens]
         if kept_words == 0:
             continue
+        tokens = sequence[2:]
         for index in range(2, len(sequence)):
             context = sequence[index - 2] + SEPARATOR + sequence[index - 1]
             transitions.setdefault(context, Counter())[sequence[index]] += 1
+
+        # Learn which sentence openings occur alongside each word. This is a statistical
+        # co-occurrence index, not a mapping from intents to scripted replies.
+        if associations is not None:
+            lexical_positions = [
+                index for index, token in enumerate(tokens)
+                if token not in PUNCTUATION and token != START
+            ]
+            if len(lexical_positions) >= 2:
+                prefix = tokens[: lexical_positions[1] + 1]
+                prefix_key = SEPARATOR.join(prefix)
+                for term in set(tokens):
+                    if term not in PUNCTUATION and term != START:
+                        associations.setdefault(term, Counter())[prefix_key] += 1
+
         seen_words += kept_words
         seen_sentences += 1
     return seen_words, seen_sentences
@@ -203,12 +289,14 @@ def build_custom_text_corpus(
         return None
 
     transitions: dict[str, Counter[str]] = {}
+    associations: dict[str, Counter[str]] = {}
     total_words = 0
+    total_sentences = 0
     source_files: list[str] = []
     print("[custom_texts] Your local TXT documents")
     for path in normalized:
         text = read_local_txt(path)
-        words, sentences = add_book_counts(transitions, text, word_limit)
+        words, sentences = add_book_counts(transitions, text, word_limit, associations)
         if words == 0:
             raise RuntimeError(
                 f"TXT file '{path.name}' contains no usable English word tokens."
@@ -231,6 +319,12 @@ def build_custom_text_corpus(
         "training_words": total_words,
         "source_files": source_files,
         "context_count": len(compact),
+        "association_count": len(associations),
+        "sentence_count": total_sentences,
+        "associations": {
+            term: [[prefix, count] for prefix, count in options.most_common()]
+            for term, options in associations.items()
+        },
         "transitions": compact,
     }
 
@@ -249,8 +343,8 @@ def train_model(
     model_dir.mkdir(parents=True, exist_ok=True)
 
     model: dict[str, Any] = {
-        "format_version": 1,
-        "model_type": "word_trigram_markov",
+        "format_version": 2,
+        "model_type": "word_trigram_markov_with_learned_associations",
         "context_separator": SEPARATOR,
         "corpora": {},
     }
@@ -263,18 +357,24 @@ def train_model(
 
     for genre, details in manifest.items():
         transitions: dict[str, Counter[str]] = {}
+        associations: dict[str, Counter[str]] = {}
         genre_words = 0
+        genre_sentences = 0
         genre_books = 0
         print(f"[{genre}] {details['description']}")
         for book in details["books"]:
             source_path = download_book(book, raw_dir)
             raw_text = source_path.read_text(encoding="utf-8", errors="replace")
-            words, sentences = add_book_counts(transitions, raw_text, word_limit)
+            words, sentences = add_book_counts(
+                transitions, raw_text, word_limit, associations,
+                title=book.get("title"), author=book.get("author")
+            )
             if words == 0:
                 raise RuntimeError(
                     f"No usable text extracted from ebook #{book['id']} ({book['title']})."
                 )
             genre_words += words
+            genre_sentences += sentences
             genre_books += 1
             print(f"  learned {words:,} words from {book['title']} ({sentences:,} sentences)")
 
@@ -287,6 +387,12 @@ def train_model(
             "book_count": genre_books,
             "training_words": genre_words,
             "context_count": len(compact),
+            "association_count": len(associations),
+            "sentence_count": genre_sentences,
+            "associations": {
+                term: [[prefix, count] for prefix, count in options.most_common()]
+                for term, options in associations.items()
+            },
             "transitions": compact,
         }
         total_words += genre_words
