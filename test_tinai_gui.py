@@ -32,8 +32,14 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(ids), 78)
         self.assertEqual(len(ids), len(set(ids)))
         current_model = {
-            "format_version": 3,
-            "model_type": "word_fourgram_markov_with_learned_associations",
+            "format_version": 4,
+            "model_type": "sentence_retrieval_with_fourgram_markov_baseline",
+            "corpora": {
+                "fiction": {
+                    "sentence_index": [],
+                    "sentence_document_frequency": {},
+                }
+            },
             "summary": {
                 "book_ids": ids,
                 "library_fingerprint": manifest_fingerprint(load_manifest(resource_root())),
@@ -49,9 +55,14 @@ class DesktopAppTests(unittest.TestCase):
     def test_bundled_pretrained_model_is_installed_when_local_model_is_missing_or_stale(self):
         manifest = load_manifest(resource_root())
         model = {
-            "format_version": 3,
-            "model_type": "word_fourgram_markov_with_learned_associations",
-            "corpora": {"fiction": {"associations": {}, "transitions": {}}},
+            "format_version": 4,
+            "model_type": "sentence_retrieval_with_fourgram_markov_baseline",
+            "corpora": {"fiction": {
+                "associations": {},
+                "transitions": {},
+                "sentence_index": [],
+                "sentence_document_frequency": {},
+            }},
             "summary": {
                 "book_ids": expected_book_ids(),
                 "library_fingerprint": manifest_fingerprint(manifest),
@@ -86,9 +97,14 @@ class DesktopAppTests(unittest.TestCase):
     def test_custom_txt_corpus_survives_a_builtin_library_update(self):
         manifest = load_manifest(resource_root())
         bundled = {
-            "format_version": 3,
-            "model_type": "word_fourgram_markov_with_learned_associations",
-            "corpora": {"fiction": {"associations": {}, "transitions_4gram": {}}},
+            "format_version": 4,
+            "model_type": "sentence_retrieval_with_fourgram_markov_baseline",
+            "corpora": {"fiction": {
+                "associations": {},
+                "transitions_4gram": {},
+                "sentence_index": [],
+                "sentence_document_frequency": {},
+            }},
             "summary": {
                 "books": 78,
                 "training_words": 1000,
@@ -105,10 +121,12 @@ class DesktopAppTests(unittest.TestCase):
             "source_files": ["my-notes.txt"],
             "associations": {"hello": [["hello\u241fthere\u241ffriend", 1]]},
             "transitions_4gram": {"hello\u241fthere\u241ffriend": [[".", 1]]},
+            "sentence_index": ["Hello there, friend!"],
+            "sentence_document_frequency": {"hello": 1, "there": 1, "friend": 1},
         }
         stale_local = {
-            "format_version": 3,
-            "model_type": "word_fourgram_markov_with_learned_associations",
+            "format_version": 4,
+            "model_type": "sentence_retrieval_with_fourgram_markov_baseline",
             "corpora": {"custom_texts": custom},
             "summary": {"book_ids": [1], "library_fingerprint": "old-library"},
         }
