@@ -91,15 +91,26 @@ def generate_reply(
     else:
         context = (START, START)
 
-    # Use the prompt only when TinAI has actually observed that two-word context.
-    if next_word(corpora, genre, context) is None:
+    # "all" chooses one genre for the whole reply. This avoids style-switching
+    # after every word while still giving every genre an equal chance over time.
+    selected_genre = genre
+    if genre == "all":
+        context_key = context[0] + SEPARATOR + context[1]
+        matching = [
+            name for name in corpora
+            if context_key in corpora[name]["transitions"]
+        ]
+        selected_genre = random.choice(matching or list(corpora.keys()))
+
+    # Use the prompt only when the selected genre has actually observed the context.
+    if next_word(corpora, selected_genre, context) is None:
         context = (START, START)
 
     generated: list[str] = []
     attempts = 0
     while len([token for token in generated if token not in (".", "!", "?", ",", ";", ":")]) < max_words and attempts < max_words * 5:
         attempts += 1
-        token = next_word(corpora, genre, context)
+        token = next_word(corpora, selected_genre, context)
         if token is None:
             context = (START, START)
             continue
@@ -125,7 +136,11 @@ def print_model_info(model: dict[str, Any]) -> None:
     summary = model.get("summary", {})
     print("\nTinAI model information")
     print(f"  Books: {summary.get('books', 'unknown')}")
-    print(f"  Training words: {summary.get('training_words', 'unknown'):,}")
+    training_words = summary.get("training_words")
+    if isinstance(training_words, int):
+        print(f"  Training words: {training_words:,}")
+    else:
+        print("  Training words: unknown")
     print(f"  Genres: {summary.get('genres', len(model['corpora']))}")
     for name, data in model["corpora"].items():
         print(
