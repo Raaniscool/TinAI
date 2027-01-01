@@ -200,17 +200,24 @@ def clean_training_text(text: str, title: str | None = None, author: str | None 
     return cleaned.strip()
 
 
+def sentence_parts(
+    text: str, title: str | None = None, author: str | None = None
+) -> list[tuple[str, list[str]]]:
+    """Return cleaned, source-preserving sentence text and its normalized tokens."""
+    cleaned = clean_training_text(text, title, author)
+    parts: list[tuple[str, list[str]]] = []
+    for raw_sentence in re.split(r"(?<=[.!?])\s+|\n+", cleaned):
+        sentence = " ".join(raw_sentence.split()).strip()
+        words = tokenize(sentence)
+        if words:
+            parts.append((sentence, words))
+    return parts
+
+
 def sentence_sequences(
     text: str, title: str | None = None, author: str | None = None
 ) -> list[list[str]]:
-    cleaned = clean_training_text(text, title, author)
-    sequences: list[list[str]] = []
-    # Each sentence gets a fresh start state; transitions never cross sentence boundaries.
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", cleaned):
-        words = tokenize(sentence)
-        if words:
-            sequences.append([START, START, START, *words])
-    return sequences
+    return [[START, START, START, *words] for _, words in sentence_parts(text, title, author)]
 
 
 def add_book_counts(
@@ -221,10 +228,13 @@ def add_book_counts(
     title: str | None = None,
     author: str | None = None,
     transitions_4gram: dict[str, Counter[str]] | None = None,
+    sentence_index: list[str] | None = None,
+    sentence_document_frequency: Counter[str] | None = None,
 ) -> tuple[int, int]:
     seen_words = 0
     seen_sentences = 0
-    for sequence in sentence_sequences(text, title, author):
+    for raw_sentence, sentence_words in sentence_parts(text, title, author):
+        sequence = [START, START, START, *sentence_words]
         remaining = word_limit - seen_words
         if remaining <= 0:
             break
@@ -243,6 +253,8 @@ def add_book_counts(
         if kept_words == 0:
             continue
         tokens = sequence[3:]
+        full_sentence_was_kept = kept_tokens == len(sentence_words)
+
         if transitions_4gram is None:
             # Legacy helper path used by compatibility tests.
             for index in range(3, len(sequence)):
@@ -254,8 +266,21 @@ def add_book_counts(
                 context = SEPARATOR.join(sequence[index - 3:index])
                 transitions_4gram.setdefault(context, Counter())[sequence[index]] += 1
 
-        # Learn which sentence openings occur alongside each word. This is a statistical
-        # co-occurrence index, not a mapping from intents to scripted replies.
+        # Retain only complete, punctuated sentences for extractive retrieval.
+        # A word-limit cutoff must never turn a partial fragment into a reply.
+        if (
+            sentence_index is not None
+            and full_sentence_was_kept
+            and tokens
+            and tokens[-1] in (".", "!", "?")
+        ):
+            sentence_index.append(raw_sentence)
+            if sentence_document_frequency is not None:
+                sentence_document_frequency.update({
+                    token for token in tokens if token not in PUNCTUATION
+                })
+
+        # Legacy co-occurrence index retained for the Markov baseline experiment.
         if associations is not None:
             lexical_positions = [
                 index for index, token in enumerate(tokens)
@@ -320,6 +345,8 @@ def build_custom_text_corpus(
     transitions: dict[str, Counter[str]] = {}
     transitions_4gram: dict[str, Counter[str]] = {}
     associations: dict[str, Counter[str]] = {}
+    sentence_index: list[str] = []
+    sentence_document_frequency: Counter[str] = Counter()
     total_words = 0
     total_sentences = 0
     source_files: list[str] = []
@@ -328,7 +355,9 @@ def build_custom_text_corpus(
         text = read_local_txt(path)
         words, sentences = add_book_counts(
             transitions, text, word_limit, associations,
-            transitions_4gram=transitions_4gram
+            transitions_4gram=transitions_4gram,
+            sentence_index=sentence_index,
+            sentence_document_frequency=sentence_document_frequency,
         )
         if words == 0:
             raise RuntimeError(
@@ -355,6 +384,8 @@ def build_custom_text_corpus(
         "context_count": len(compact_4gram),
         "association_count": len(associations),
         "sentence_count": total_sentences,
+        "sentence_index": sentence_index,
+        "sentence_document_frequency": dict(sentence_document_frequency),
         "associations": {
             term: [[prefix, count] for prefix, count in options.most_common()]
             for term, options in associations.items()
@@ -378,8 +409,8 @@ def train_model(
     model_dir.mkdir(parents=True, exist_ok=True)
 
     model: dict[str, Any] = {
-        "format_version": 3,
-        "model_type": "word_fourgram_markov_with_learned_associations",
+        "format_version": 4,
+        "model_type": "sentence_retrieval_with_fourgram_markov_baseline",
         "context_separator": SEPARATOR,
         "corpora": {},
     }
@@ -394,6 +425,8 @@ def train_model(
         transitions: dict[str, Counter[str]] = {}
         transitions_4gram: dict[str, Counter[str]] = {}
         associations: dict[str, Counter[str]] = {}
+        sentence_index: list[str] = []
+        sentence_document_frequency: Counter[str] = Counter()
         genre_words = 0
         genre_sentences = 0
         genre_books = 0
@@ -404,7 +437,9 @@ def train_model(
             words, sentences = add_book_counts(
                 transitions, raw_text, word_limit, associations,
                 title=book.get("title"), author=book.get("author"),
-                transitions_4gram=transitions_4gram
+                transitions_4gram=transitions_4gram,
+                sentence_index=sentence_index,
+                sentence_document_frequency=sentence_document_frequency,
             )
             if words == 0:
                 raise RuntimeError(
@@ -426,6 +461,8 @@ def train_model(
             "context_count": len(compact_4gram),
             "association_count": len(associations),
             "sentence_count": genre_sentences,
+            "sentence_index": sentence_index,
+            "sentence_document_frequency": dict(sentence_document_frequency),
             "associations": {
                 term: [[prefix, count] for prefix, count in options.most_common()]
                 for term, options in associations.items()
@@ -451,6 +488,7 @@ def train_model(
         "custom_text_files": custom_corpus.get("source_files", []) if custom_corpus else [],
         "custom_text_training_words": custom_word_count,
         "training_words": total_words,
+        "retrieval_sentences": sum(len(part.get("sentence_index", [])) for part in model["corpora"].values()),
         "genres": len(model["corpora"]),
         "book_ids": sorted(
             int(book["id"])

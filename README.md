@@ -1,8 +1,8 @@
 # TinAI
 
-TinAI is an experimental, local English-text learner. It learns word transitions and sentence-level co-occurrence associations from human-authored English texts, then uses the user's full message to select a learned starting context before generating a short reply.
+TinAI is an experimental, local English-text learner. Its default chat system indexes complete sentences from human-authored English texts, compares a user's message with those sentences using word-frequency weights and phrase overlap, and returns one complete learned sentence. The earlier four-gram Markov generator remains available as a separate baseline experiment, but it is no longer used for normal chat.
 
-> **Research honesty:** TinAI is still a word-level four-gram Markov model, not a semantic or reasoning model. Its association index measures which words occurred in the same training sentences and ranks sentence openings using corpus-derived inverse-frequency weights. It does not understand meaning, reason, or hold beliefs. There are no hardcoded greeting/question-to-reply mappings. If one promising sentence opening has an incomplete transition chain, TinAI tries other similarly ranked learned openings. If none can form a complete sentence, the desktop app displays an explicit system explanation rather than silently doing nothing or inventing a reply.
+> **Research honesty:** the sentence retriever is an extractive language system, not a semantic or reasoning model. It can return a grammatical English sentence when the training library contains a strong textual match, but it does not understand the question, reliably recognize synonyms, plan an answer, or create new wording. A sentence can share words with a prompt while still being the wrong answer. TinAI must be evaluated for relevance and factual correctness separately from grammar. The project’s first-month target is a small local English-producing prototype, not a human-level assistant; see [FIRST_MONTH_ROADMAP.md](FIRST_MONTH_ROADMAP.md).
 
 ## Run TinAI as a normal Windows program
 
@@ -33,7 +33,7 @@ Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history
 
 TinAI now has **21 separate corpora containing 78 unique books**. They cover narrative fiction, drama, civic essays, general exposition and educational dialogue, everyday geography and community life, histories of technology, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing and science lectures, astronomy lessons and tutor-student dialogue, social observation, economics, cooking, English grammar, biology, history, humorous conversation, and everyday/adventure fiction.
 
-Each book is capped at 8,000 training words, giving a maximum of 624,000 built-in training words (the actual total depends on usable source text). Each corpus gets its own transition table and learned association index. During training, each sentence word is associated with that sentence's opening words. At chat time, TinAI scores those openings against all informative words in the user's message, then continues generation using the selected corpus's word-transition table. Common words carry less weight than rarer words based on their observed frequency. In All styles, it selects the corpus with the strongest retrieval score rather than choosing arbitrarily among any corpora with a weak match. Retrieval ignores common function and question words. Generation returns no reply when it cannot reach an observed sentence-ending mark, instead of adding punctuation to an unfinished fragment. These changes reduce retrieval and completion errors, but they do not provide semantic understanding.
+Each book is capped at 8,000 training words, giving a maximum of 624,000 built-in training words (the actual total depends on usable source text). Each corpus stores its own complete-sentence index, sentence-level document frequencies, four-gram transition table, and legacy association index. Normal chat ranks complete sentences using weighted coverage of distinctive prompt words plus adjacent phrase overlap. Short prompts made only of common words use the full phrase and need stronger coverage. TinAI returns the original stored sentence unchanged; it does not continue the sentence with Markov transitions or splice words from another source sentence. A sentence must fit fully within the per-book word limit and end with observed sentence punctuation before it can enter the retrieval index. The four-gram generator is retained for side-by-side research, not as the default reply path. Exact word overlap remains a major limitation: retrieval cannot infer that two different words are synonyms or prove that a sentence answers a question.
 
 See CORPORA.md for every title, human author or translator, eBook ID, source page, and data-handling notes. See [EVALUATION_PROMPTS.md](EVALUATION_PROMPTS.md) for a fixed 30-prompt set to compare model outputs across versions.
 
@@ -75,7 +75,7 @@ py tinai.py --chat
 
 - tinai_gui.py — graphical Windows application.
 - tinai.py — generation logic and optional terminal interface.
-- train.py — corpus downloader, front-matter cleaning, association-index builder, and model trainer.
+- train.py — corpus downloader, front-matter cleaning, sentence-index and Markov-baseline builders, and model trainer.
 - corpora.json — auditable source manifest.
 - test_tinai.py and test_tinai_gui.py — automated tests.
 - build_windows.bat — local Windows GUI executable builder.
@@ -85,7 +85,7 @@ py tinai.py --chat
 
 ## Limitations and next experiments
 
-This prototype has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Its sentence associations are based on exact word overlap, so it will not recognize synonyms or understand a message just because it is related in meaning. Generation now predicts from three-token contexts instead of two-token contexts, which reduces accidental phrase splicing across unrelated source sentences. The longer-context model stops when an exact continuation is unavailable rather than backing off to a looser transition; this improves local continuity but does not provide semantic understanding. The packaged model is pretrained during the Windows build from the exact manifest version included with that executable. Its manifest fingerprint is checked at startup, so an outdated local model is replaced with the matching bundled pretrained model. Its output may be repetitive, historically dated, or grammatically odd. Next steps should create held-out validation text, measure perplexity, compare corpus effects, and test a small neural baseline before claiming language improvement.
+The current chat system has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Exact word overlap means it will miss synonyms and can select a sentence that mentions the right topic without answering the question. It cannot produce a novel explanation: its reply must already exist as a complete sentence in the training library. The retained four-gram baseline has the additional weakness that it generates text from learned token transitions. The next research steps are stronger phrase/subword representations, a held-out evaluation set, and a small locally trainable language-generation experiment. A future generator should replace retrieval only after it demonstrates better grammar and relevance on prompts it was not trained on.
 
 
 ## HTTPS certificate errors

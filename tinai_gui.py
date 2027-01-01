@@ -111,15 +111,22 @@ def model_matches_current_library(model: dict[str, Any]) -> bool:
     if not isinstance(model, dict):
         return False
     summary = model.get("summary")
-    if not isinstance(summary, dict):
+    corpora = model.get("corpora")
+    if not isinstance(summary, dict) or not isinstance(corpora, dict) or not corpora:
+        return False
+    if any(
+        not isinstance(part, dict)
+        or not isinstance(part.get("sentence_index"), list)
+        or not isinstance(part.get("sentence_document_frequency"), dict)
+        for part in corpora.values()
+    ):
         return False
     return (
-        model.get("format_version") == 3
-        and model.get("model_type") == "word_fourgram_markov_with_learned_associations"
+        model.get("format_version") == 4
+        and model.get("model_type") == "sentence_retrieval_with_fourgram_markov_baseline"
         and summary.get("book_ids", []) == expected_book_ids()
         and summary.get("library_fingerprint") == manifest_fingerprint(load_manifest(RESOURCE_ROOT))
     )
-
 
 def load_saved_model() -> dict[str, Any] | None:
     """Load the user's model, installing the bundled pretrained model if needed."""
@@ -131,8 +138,8 @@ def load_saved_model() -> dict[str, Any] | None:
                 candidate = json.load(handle)
             if (
                 isinstance(candidate, dict)
-                and candidate.get("format_version") == 3
-                and candidate.get("model_type") == "word_fourgram_markov_with_learned_associations"
+                and candidate.get("format_version") == 4
+                and candidate.get("model_type") == "sentence_retrieval_with_fourgram_markov_baseline"
                 and isinstance(candidate.get("corpora"), dict)
                 and candidate.get("corpora")
             ):
@@ -1202,6 +1209,9 @@ class TinAIApp(tk.Tk):
             summary = self.model.get("summary", {})
             corpora = self.model.get("corpora", {})
             contexts = sum(int(part.get("context_count", 0)) for part in corpora.values())
+            retrieval_sentences = sum(
+                len(part.get("sentence_index", [])) for part in corpora.values()
+            )
             self.model_books_var.set(f"{summary.get('books', 0):,}")
             self.model_words_var.set(f"{summary.get('training_words', 0):,}")
             self.model_genres_var.set(str(summary.get("genres", len(corpora))))
@@ -1211,6 +1221,7 @@ class TinAIApp(tk.Tk):
             source_ids = summary.get("book_ids", [])
             text = (
                 f"Model type: {self.model.get('model_type', 'unknown')}\n"
+                f"Complete retrieval sentences: {retrieval_sentences:,}\n"
                 f"Library status: {self.model_status_var.get()}\n"
                 f"Source books recorded in model: {len(source_ids)}\n"
                 f"Custom TXT files: {len(summary.get('custom_text_files', []))}\n"
