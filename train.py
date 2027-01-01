@@ -1,0 +1,181 @@
+"""Download human-authored Project Gutenberg books and train TinAI's word n-gram model.
+
+Only the original plain-text ebook files are used. Catalog pages and catalog summaries
+are never downloaded as training data.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+START = "<START>"
+SEPARATOR = "\u241f"
+USER_AGENT = "TinAI/0.1 (local educational language-model experiment)"
+BOOK_LIMIT = 25_000
+
+def load_manifest(root: Path) -> dict[str, Any]:
+    path = root / "corpora.json"
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+def download_book(book: dict[str, Any], raw_dir: Path) -> Path:
+    book_id = int(book["id"])
+    destination = raw_dir / f"{book_id}.txt"
+    if destination.exists() and destination.stat().st_size > 1000:
+        return destination
+
+    urls = [
+        f"https://www.gutenberg.org/cache/epub/{book_id}/pg{book_id}.txt",
+        f"https://www.gutenberg.org/cache/epub/{book_id}/pg{book_id}.txt.utf8",
+        f"https://www.gutenberg.org/files/{book_id}/{book_id}-0.txt",
+        f"https://www.gutenberg.org/files/{book_id}/{book_id}.txt",
+    ]
+    errors: list[str] = []
+    for url in urls:
+        try:
+            request = urllib.request.Request(
+                url,
+                headers={"User-Agent": USER_AGENT, "Accept": "text/plain,*/*"},
+            )
+            with urllib.request.urlopen(request, timeout=45) as response:
+                payload = response.read()
+            text = payload.decode("utf-8-sig", errors="replace")
+            if len(text) < 1000 or "<html" in text[:500].lower():
+                raise ValueError("response was not a usable plain-text ebook")
+            destination.write_text(text, encoding="utf-8")
+            print(f"  downloaded #{book_id}: {book['title']} ({len(text):,} characters)")
+            time.sleep(0.2)
+            return destination
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError) as exc:
+            errors.append(f"{url}: {exc}")
+    raise RuntimeError(
+        f"Could not download Project Gutenberg ebook #{book_id} ({book['title']}).\n"
+        + "\n".join(errors)
+    )
+
+def strip_gutenberg_boilerplate(text: str) -> str:
+    start = re.search(
+        r"\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK.*?\*\*\*",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if start:
+        text = text[start.end():]
+    end = re.search(
+        r"\*\*\*\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK.*?\*\*\*",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if end:
+        text = text[:end.start()]
+    return text
+
+def tokenize(text: str) -> list[str]:
+    # Keep words and sentence punctuation; discard headers' decorative symbols.
+    return re.findall(r"[a-z]+(?:'[a-z]+)?|[.!?;,:]", text.lower())
+
+def sentence_sequences(text: str) -> list[list[str]]:
+    cleaned = strip_gutenberg_boilerplate(text)
+    sequences: list[list[str]] = []
+    # Split at sentence-ending punctuation so each sentence has a clean start state.
+    for sentence in re.split(r"(?<=[.!?])\s+", cleaned):
+        words = tokenize(sentence)
+        if words:
+            sequences.append([START, START, *words])
+    return sequences
+
+def add_book_counts(
+    transitions: dict[str, Counter[str]],
+    text: str,
+    word_limit: int,
+) -> tuple[int, int]:
+    seen_words = 0
+    seen_sentences = 0
+    for sequence in sentence_sequences(text):
+        content_length = len(sequence) - 2
+        if seen_words >= word_limit:
+            break
+        if seen_words + content_length > word_limit:
+            sequence = sequence[: 2 + (word_limit - seen_words)]
+            content_length = len(sequence) - 2
+        for index in range(2, len(sequence)):
+            context = sequence[index - 2] + SEPARATOR + sequence[index - 1]
+            transitions.setdefault(context, Counter())[sequence[index]] += 1
+        seen_words += content_length
+        seen_sentences += 1
+    return seen_words, seen_sentences
+
+def train_model(root: Path, word_limit: int = BOOK_LIMIT) -> Path:
+    manifest = load_manifest(root)
+    raw_dir = root / "data" / "raw"
+    model_dir = root / "models"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    model: dict[str, Any] = {
+        "format_version": 1,
+        "model_type": "word_trigram_markov",
+        "context_separator": SEPARATOR,
+        "corpora": {},
+    }
+    total_words = 0
+    total_books = 0
+
+    print("\nTIN AI | HUMAN-WRITTEN CORPUS TRAINING")
+    print("Source: Project Gutenberg plain-text editions")
+    print("Each book is capped to keep genre contributions more balanced.\n")
+
+    for genre, details in manifest.items():
+        transitions: dict[str, Counter[str]] = {}
+        genre_words = 0
+        genre_books = 0
+        print(f"[{genre}] {details['description']}")
+        for book in details["books"]:
+            source_path = download_book(book, raw_dir)
+            raw_text = source_path.read_text(encoding="utf-8", errors="replace")
+            words, sentences = add_book_counts(transitions, raw_text, word_limit)
+            if words == 0:
+                raise RuntimeError(
+                    f"No usable text extracted from ebook #{book['id']} ({book['title']})."
+                )
+            genre_words += words
+            genre_books += 1
+            print(f"  learned {words:,} words from {book['title']} ({sentences:,} sentences)")
+
+        compact = {
+            context: [[word, count] for word, count in counts.most_common()]
+            for context, counts in transitions.items()
+        }
+        model["corpora"][genre] = {
+            "description": details["description"],
+            "book_count": genre_books,
+            "training_words": genre_words,
+            "context_count": len(compact),
+            "transitions": compact,
+        }
+        total_words += genre_words
+        total_books += genre_books
+        print(f"  genre total: {genre_words:,} words; {len(compact):,} contexts\n")
+
+    model["summary"] = {
+        "books": total_books,
+        "training_words": total_words,
+        "genres": len(model["corpora"]),
+        "source": "Project Gutenberg original plain-text ebooks",
+    }
+
+    output_path = model_dir / "tinai_model.json"
+    with output_path.open("w", encoding="utf-8") as handle:
+        json.dump(model, handle, ensure_ascii=False, separators=(",", ":"))
+    print(f"TRAINING COMPLETE: {total_words:,} words from {total_books} books.")
+    print(f"Model saved to: {output_path}")
+    return output_path
+
+if __name__ == "__main__":
+    train_model(Path(__file__).resolve().parent)
