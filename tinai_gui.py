@@ -1209,6 +1209,9 @@ class TinAIApp(tk.Tk):
             summary = self.model.get("summary", {})
             corpora = self.model.get("corpora", {})
             contexts = sum(int(part.get("context_count", 0)) for part in corpora.values())
+            retrieval_sentences = sum(
+                len(part.get("sentence_index", [])) for part in corpora.values()
+            )
             self.model_books_var.set(f"{summary.get('books', 0):,}")
             self.model_words_var.set(f"{summary.get('training_words', 0):,}")
             self.model_genres_var.set(str(summary.get("genres", len(corpora))))
@@ -1218,6 +1221,7 @@ class TinAIApp(tk.Tk):
             source_ids = summary.get("book_ids", [])
             text = (
                 f"Model type: {self.model.get('model_type', 'unknown')}\n"
+                f"Complete retrieval sentences: {retrieval_sentences:,}\n"
                 f"Library status: {self.model_status_var.get()}\n"
                 f"Source books recorded in model: {len(source_ids)}\n"
                 f"Custom TXT files: {len(summary.get('custom_text_files', []))}\n"
