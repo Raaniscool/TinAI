@@ -539,6 +539,7 @@ class TinAIApp(tk.Tk):
             return
         if not isinstance(saved, list):
             return
+        loaded = 0
         for item in saved[-500:]:
             if not isinstance(item, dict):
                 continue
@@ -548,6 +549,9 @@ class TinAIApp(tk.Tk):
             if speaker in ("You", "TinAI") and text:
                 self._append(speaker, text, tag, save=False)
                 self.chat_history.append({"speaker": speaker, "text": text, "tag": tag})
+                loaded += 1
+        if loaded == 0:
+            self._append("TinAI", "Hello. Train me using the Training tab, then start a conversation.", "tinai")
 
     def _load_model(self) -> None:
         try:
@@ -751,6 +755,7 @@ class TinAIApp(tk.Tk):
         self.chat_reply_words_var.set(str(self.settings["reply_words"]))
         self._apply_theme()
         if not self.settings["save_chat_history"]:
+            self.chat_history = []
             try:
                 HISTORY_PATH.unlink(missing_ok=True)
             except OSError:
