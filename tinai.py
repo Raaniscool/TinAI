@@ -135,7 +135,7 @@ def generate_reply(
     prompt: str = "",
     genre: str = "all",
     max_words: int = 48,
-) -> str:
+) -> str | None:
     corpora = model["corpora"]
     if genre not in ("all", *corpora.keys()):
         raise ValueError(f"Unknown genre: {genre}")
@@ -145,7 +145,7 @@ def generate_reply(
         if token not in (".", "!", "?", ",", ";", ":")
     ]
     if not prompt_tokens:
-        return "I haven't learned an association to those words yet."
+        return None
 
     if genre == "all":
         # Retain equal-genre sampling. Learned prompt associations determine eligibility.
@@ -154,7 +154,7 @@ def generate_reply(
             if rank_association_starts(data, prompt_tokens)
         ]
         if not eligible:
-            return "I haven't learned an association to those words yet."
+            return None
         selected_genre = random.choice(eligible)
     else:
         selected_genre = genre
@@ -162,7 +162,7 @@ def generate_reply(
     ranked = rank_association_starts(corpora[selected_genre], prompt_tokens)
     prefix = choose_association_start(ranked)
     if not prefix:
-        return "I haven't learned an association to those words yet."
+        return None
 
     generated = list(prefix)
     context = (generated[-2], generated[-1])
@@ -250,7 +250,10 @@ def chat_action(default_genre: str = "all") -> None:
             continue
         try:
             reply = generate_reply(model, prompt, genre)
-            print(f"TinAI: {reply}\n")
+            if reply is None:
+                print("No learned association found in the selected corpus.\n")
+            else:
+                print(f"TinAI: {reply}\n")
         except (KeyError, TypeError, ValueError) as exc:
             print(f"Generation error: {exc}")
 
