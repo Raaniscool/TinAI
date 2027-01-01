@@ -38,7 +38,11 @@ def load_model() -> dict[str, Any]:
         )
     with MODEL_PATH.open("r", encoding="utf-8") as handle:
         model = json.load(handle)
-    if model.get("format_version") != 2 or not model.get("corpora"):
+    if (
+        model.get("format_version") != 3
+        or model.get("model_type") != "word_fourgram_markov_with_learned_associations"
+        or not model.get("corpora")
+    ):
         raise ValueError("This TinAI build needs a newly trained association model. Open Training and train again.")
     return model
 
@@ -56,22 +60,36 @@ def weighted_token(options: list[list[Any]]) -> str | None:
 def next_word(
     corpora: dict[str, Any],
     genre: str,
-    context: tuple[str, str],
+    context: tuple[str, ...],
 ) -> str | None:
-    key = context[0] + SEPARATOR + context[1]
+    """Predict from an exact three-token context; do not back off in v3 models."""
+    if len(context) < 2:
+        return None
+    key_4gram = SEPARATOR.join(context[-3:])
+    key_legacy = SEPARATOR.join(context[-2:])
+
+    def options_for(data: dict[str, Any]) -> list[list[Any]] | None:
+        fourgram = data.get("transitions_4gram")
+        if isinstance(fourgram, dict):
+            # Strict long-context lookup. Missing context means stop, not splice.
+            return fourgram.get(key_4gram)
+        # Compatibility for small legacy test models only.
+        transitions = data.get("transitions", {})
+        return transitions.get(key_legacy) if isinstance(transitions, dict) else None
+
     if genre == "all":
         available = [
-            corpora[name]["transitions"][key]
-            for name in corpora
-            if key in corpora[name]["transitions"]
+            options
+            for data in corpora.values()
+            if (options := options_for(data))
         ]
-        # Pick a genre first, so the largest dataset cannot swamp the others.
         if not available:
             return None
         return weighted_token(random.choice(available))
-    transitions = corpora[genre]["transitions"]
-    options = transitions.get(key)
+
+    options = options_for(corpora[genre])
     return weighted_token(options) if options else None
+
 
 def format_tokens(tokens: list[str]) -> str:
     output = ""
@@ -161,7 +179,10 @@ def _generate_from_prefix(
     max_words: int,
 ) -> str | None:
     generated = list(prefix)
-    context = (generated[-2], generated[-1])
+    strict_fourgram = isinstance(corpora[genre].get("transitions_4gram"), dict)
+    if strict_fourgram and len(generated) < 3:
+        return None
+    context = tuple(generated[-3:] if strict_fourgram else generated[-2:])
     word_count = sum(
         token not in (".", "!", "?", ",", ";", ":")
         for token in generated
@@ -176,7 +197,7 @@ def _generate_from_prefix(
             word_count += 1
         if token in (".", "!", "?"):
             break
-        context = (context[1], token)
+        context = tuple(generated[-3:] if strict_fourgram else generated[-2:])
 
     # A reply is returned only if the learned chain reaches observed punctuation.
     if not generated or generated[-1] not in (".", "!", "?"):

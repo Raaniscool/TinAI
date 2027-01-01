@@ -209,7 +209,7 @@ def sentence_sequences(
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", cleaned):
         words = tokenize(sentence)
         if words:
-            sequences.append([START, START, *words])
+            sequences.append([START, START, START, *words])
     return sequences
 
 
@@ -220,6 +220,7 @@ def add_book_counts(
     associations: dict[str, Counter[str]] | None = None,
     title: str | None = None,
     author: str | None = None,
+    transitions_4gram: dict[str, Counter[str]] | None = None,
 ) -> tuple[int, int]:
     seen_words = 0
     seen_sentences = 0
@@ -241,10 +242,17 @@ def add_book_counts(
         sequence = sequence[: 2 + kept_tokens]
         if kept_words == 0:
             continue
-        tokens = sequence[2:]
-        for index in range(2, len(sequence)):
-            context = sequence[index - 2] + SEPARATOR + sequence[index - 1]
-            transitions.setdefault(context, Counter())[sequence[index]] += 1
+        tokens = sequence[3:]
+        if transitions_4gram is None:
+            # Legacy helper path used by compatibility tests.
+            for index in range(3, len(sequence)):
+                context = sequence[index - 2] + SEPARATOR + sequence[index - 1]
+                transitions.setdefault(context, Counter())[sequence[index]] += 1
+        else:
+            # Strict three-token context: predict the fourth token.
+            for index in range(3, len(sequence)):
+                context = SEPARATOR.join(sequence[index - 3:index])
+                transitions_4gram.setdefault(context, Counter())[sequence[index]] += 1
 
         # Learn which sentence openings occur alongside each word. This is a statistical
         # co-occurrence index, not a mapping from intents to scripted replies.
@@ -253,8 +261,9 @@ def add_book_counts(
                 index for index, token in enumerate(tokens)
                 if token not in PUNCTUATION and token != START
             ]
-            if len(lexical_positions) >= 2:
-                prefix = tokens[: lexical_positions[1] + 1]
+            required_words = 3 if transitions_4gram is not None else 2
+            if len(lexical_positions) >= required_words:
+                prefix = tokens[: lexical_positions[required_words - 1] + 1]
                 prefix_key = SEPARATOR.join(prefix)
                 for term in set(tokens):
                     if term not in PUNCTUATION and term != START:
@@ -309,6 +318,7 @@ def build_custom_text_corpus(
         return None
 
     transitions: dict[str, Counter[str]] = {}
+    transitions_4gram: dict[str, Counter[str]] = {}
     associations: dict[str, Counter[str]] = {}
     total_words = 0
     total_sentences = 0
@@ -316,7 +326,10 @@ def build_custom_text_corpus(
     print("[custom_texts] Your local TXT documents")
     for path in normalized:
         text = read_local_txt(path)
-        words, sentences = add_book_counts(transitions, text, word_limit, associations)
+        words, sentences = add_book_counts(
+            transitions, text, word_limit, associations,
+            transitions_4gram=transitions_4gram
+        )
         if words == 0:
             raise RuntimeError(
                 f"TXT file '{path.name}' contains no usable English word tokens."
@@ -326,27 +339,27 @@ def build_custom_text_corpus(
         source_files.append(path.name)
         print(f"  learned {words:,} words from {path.name} ({sentences:,} sentences)")
 
-    compact = {
+    compact_4gram = {
         context: [[word, count] for word, count in counts.most_common()]
-        for context, counts in transitions.items()
+        for context, counts in transitions_4gram.items()
     }
     print(
         f"  local TXT total: {total_words:,} words from "
-        f"{len(source_files)} files; {len(compact):,} contexts\n"
+        f"{len(source_files)} files; {len(compact_4gram):,} contexts\n"
     )
     return {
         "description": "Text learned from TXT documents selected by the user.",
         "book_count": len(source_files),
         "training_words": total_words,
         "source_files": source_files,
-        "context_count": len(compact),
+        "context_count": len(compact_4gram),
         "association_count": len(associations),
         "sentence_count": total_sentences,
         "associations": {
             term: [[prefix, count] for prefix, count in options.most_common()]
             for term, options in associations.items()
         },
-        "transitions": compact,
+        "transitions_4gram": compact_4gram,
     }
 
 def train_model(
@@ -365,8 +378,8 @@ def train_model(
     model_dir.mkdir(parents=True, exist_ok=True)
 
     model: dict[str, Any] = {
-        "format_version": 2,
-        "model_type": "word_trigram_markov_with_learned_associations",
+        "format_version": 3,
+        "model_type": "word_fourgram_markov_with_learned_associations",
         "context_separator": SEPARATOR,
         "corpora": {},
     }
@@ -379,6 +392,7 @@ def train_model(
 
     for genre, details in manifest.items():
         transitions: dict[str, Counter[str]] = {}
+        transitions_4gram: dict[str, Counter[str]] = {}
         associations: dict[str, Counter[str]] = {}
         genre_words = 0
         genre_sentences = 0
@@ -389,7 +403,8 @@ def train_model(
             raw_text = source_path.read_text(encoding="utf-8", errors="replace")
             words, sentences = add_book_counts(
                 transitions, raw_text, word_limit, associations,
-                title=book.get("title"), author=book.get("author")
+                title=book.get("title"), author=book.get("author"),
+                transitions_4gram=transitions_4gram
             )
             if words == 0:
                 raise RuntimeError(
@@ -400,22 +415,22 @@ def train_model(
             genre_books += 1
             print(f"  learned {words:,} words from {book['title']} ({sentences:,} sentences)")
 
-        compact = {
+        compact_4gram = {
             context: [[word, count] for word, count in counts.most_common()]
-            for context, counts in transitions.items()
+            for context, counts in transitions_4gram.items()
         }
         model["corpora"][genre] = {
             "description": details["description"],
             "book_count": genre_books,
             "training_words": genre_words,
-            "context_count": len(compact),
+            "context_count": len(compact_4gram),
             "association_count": len(associations),
             "sentence_count": genre_sentences,
             "associations": {
                 term: [[prefix, count] for prefix, count in options.most_common()]
                 for term, options in associations.items()
             },
-            "transitions": compact,
+            "transitions_4gram": compact_4gram,
         }
         total_words += genre_words
         total_books += genre_books

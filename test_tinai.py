@@ -103,10 +103,10 @@ class CorpusTests(unittest.TestCase):
                 model_path = train_model(root, data_root=data_root, extra_text_paths=[custom])
 
             model = json.loads(model_path.read_text(encoding="utf-8"))
-            self.assertEqual(model["format_version"], 2)
+            self.assertEqual(model["format_version"], 3)
             self.assertEqual(
                 model["model_type"],
-                "word_trigram_markov_with_learned_associations",
+                "word_fourgram_markov_with_learned_associations",
             )
             self.assertIn("fiction", model["corpora"])
             self.assertIn("custom_texts", model["corpora"])
@@ -375,6 +375,47 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(
             generate_reply(toy_model, prompt="hello", genre="fiction"),
             None,
+        )
+
+
+    def test_fourgram_context_prevents_the_hello_old_sinner_cross_sentence_splice(self):
+        prefix = SEPARATOR.join(["hello", ",", "old", "chap"])
+        comma_old = SEPARATOR.join([",", "old"])
+        model = {
+            "corpora": {
+                "fiction": {
+                    "sentence_count": 100,
+                    "associations": {"hello": [[prefix, 1]]},
+                    # The two-token model would choose "sinner" after ", old".
+                    "transitions": {comma_old: [["sinner", 100]]},
+                    # The exact three-token context belongs to "Hello, old chap."
+                    "transitions_4gram": {
+                        SEPARATOR.join([",", "old", "chap"]): [[".", 1]],
+                        SEPARATOR.join(["covetous", ",", "old"]): [["sinner", 1]],
+                        SEPARATOR.join([",", "old", "sinner"]): [["!", 1]],
+                    },
+                }
+            }
+        }
+        self.assertEqual(
+            generate_reply(model, prompt="hello", genre="fiction"),
+            "Hello, old chap.",
+        )
+
+    def test_training_records_three_token_contexts(self):
+        fourgram = {}
+        words, _ = add_book_counts(
+            {},
+            "Hello, old chap. He was a covetous, old sinner!",
+            100,
+            transitions_4gram=fourgram,
+        )
+        self.assertGreater(words, 0)
+        self.assertIn(SEPARATOR.join(["hello", ",", "old"]), fourgram)
+        self.assertIn(SEPARATOR.join([",", "old", "chap"]), fourgram)
+        self.assertEqual(
+            fourgram[SEPARATOR.join([",", "old", "chap"])][0][0],
+            ".",
         )
 
 

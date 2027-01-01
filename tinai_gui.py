@@ -112,8 +112,8 @@ def model_matches_current_library(model: dict[str, Any]) -> bool:
     if not isinstance(summary, dict):
         return False
     return (
-        model.get("format_version") == 2
-        and model.get("model_type") == "word_trigram_markov_with_learned_associations"
+        model.get("format_version") == 3
+        and model.get("model_type") == "word_fourgram_markov_with_learned_associations"
         and summary.get("book_ids", []) == expected_book_ids()
         and summary.get("library_fingerprint") == manifest_fingerprint(load_manifest(RESOURCE_ROOT))
     )
@@ -129,8 +129,8 @@ def load_saved_model() -> dict[str, Any] | None:
                 candidate = json.load(handle)
             if (
                 isinstance(candidate, dict)
-                and candidate.get("format_version") == 2
-                and candidate.get("model_type") == "word_trigram_markov_with_learned_associations"
+                and candidate.get("format_version") == 3
+                and candidate.get("model_type") == "word_fourgram_markov_with_learned_associations"
                 and isinstance(candidate.get("corpora"), dict)
                 and candidate.get("corpora")
             ):

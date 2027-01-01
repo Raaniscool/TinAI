@@ -32,8 +32,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(ids), 78)
         self.assertEqual(len(ids), len(set(ids)))
         current_model = {
-            "format_version": 2,
-            "model_type": "word_trigram_markov_with_learned_associations",
+            "format_version": 3,
+            "model_type": "word_fourgram_markov_with_learned_associations",
             "summary": {
                 "book_ids": ids,
                 "library_fingerprint": manifest_fingerprint(load_manifest(resource_root())),
@@ -49,8 +49,8 @@ class DesktopAppTests(unittest.TestCase):
     def test_bundled_pretrained_model_is_installed_when_local_model_is_missing_or_stale(self):
         manifest = load_manifest(resource_root())
         model = {
-            "format_version": 2,
-            "model_type": "word_trigram_markov_with_learned_associations",
+            "format_version": 3,
+            "model_type": "word_fourgram_markov_with_learned_associations",
             "corpora": {"fiction": {"associations": {}, "transitions": {}}},
             "summary": {
                 "book_ids": expected_book_ids(),
