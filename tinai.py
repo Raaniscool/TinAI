@@ -47,15 +47,16 @@ def load_model() -> dict[str, Any]:
     return model
 
 def weighted_token(options: list[list[Any]]) -> str | None:
-    total = sum(int(item[1]) for item in options)
-    if total <= 0:
+    """Choose the most frequently observed continuation, breaking ties consistently."""
+    valid = [
+        (str(item[0]), max(0, int(item[1])))
+        for item in options
+        if isinstance(item, (list, tuple)) and len(item) >= 2
+    ]
+    if not valid:
         return None
-    pick = random.randrange(total)
-    for token, count in options:
-        pick -= int(count)
-        if pick < 0:
-            return str(token)
-    return str(options[-1][0])
+    token, count = max(valid, key=lambda item: item[1])
+    return token if count > 0 else None
 
 def next_word(
     corpora: dict[str, Any],
@@ -110,24 +111,72 @@ def rank_association_starts(
     corpus_data: dict[str, Any],
     prompt_tokens: list[str],
 ) -> list[tuple[float, str]]:
-    """Rank learned sentence openings by their co-occurrence with the full prompt."""
+    """Rank learned sentence openings against prompt words.
+
+    Normal prompts ignore common function words. When every prompt word is a
+    function word (for example, "How are you?"), retain the rarest learned
+    prompt terms instead of discarding the entire message.
+    """
     associations = corpus_data.get("associations", {})
     sentence_count = max(1, int(corpus_data.get("sentence_count", 1)))
-    scores: dict[str, float] = {}
+    terms = sorted(set(prompt_tokens))
+    informative_terms = [term for term in terms if term not in RETRIEVAL_STOPWORDS]
+    fallback_mode = not informative_terms
 
-    for term in set(prompt_tokens) - RETRIEVAL_STOPWORDS:
+    if fallback_mode:
+        available_terms = [term for term in terms if associations.get(term)]
+        if not available_terms:
+            return []
+
+        term_idf: dict[str, float] = {}
+        for term in available_terms:
+            document_frequency = sum(
+                max(0, int(item[1]))
+                for item in associations[term]
+                if isinstance(item, (list, tuple)) and len(item) >= 2
+            )
+            term_idf[term] = math.log(
+                (sentence_count + 1) / (document_frequency + 1)
+            )
+
+        best_idf = max(term_idf.values())
+        if best_idf > 0:
+            selected_terms = [
+                term for term, score in term_idf.items()
+                if score >= best_idf * 0.85
+            ]
+        else:
+            least_common = min(
+                sum(max(0, int(item[1])) for item in associations[term])
+                for term in available_terms
+            )
+            selected_terms = [
+                term for term in available_terms
+                if sum(max(0, int(item[1])) for item in associations[term]) == least_common
+            ]
+    else:
+        selected_terms = informative_terms
+
+    scores: dict[str, float] = {}
+    for term in selected_terms:
         options = associations.get(term)
         if not options:
             continue
-        document_frequency = sum(max(0, int(item[1])) for item in options)
+        document_frequency = sum(
+            max(0, int(item[1]))
+            for item in options
+            if isinstance(item, (list, tuple)) and len(item) >= 2
+        )
         if document_frequency <= 0:
             continue
         inverse_frequency = math.log(
             (sentence_count + 1) / (document_frequency + 1)
         )
-        # Stopwords were excluded above; IDF now filters other corpus-common terms.
-        if inverse_frequency < 0.6:
+        if fallback_mode:
+            inverse_frequency = max(0.15, inverse_frequency)
+        elif inverse_frequency < 0.6:
             continue
+
         for prefix, count in options:
             frequency = max(0, int(count))
             if frequency:
@@ -143,24 +192,17 @@ def ordered_association_starts(
     ranked: list[tuple[float, str]],
     max_candidates: int = 12,
 ) -> list[list[str]]:
-    """Return promising learned openings in weighted random order, without repeats."""
+    """Return the strongest learned openings first, in deterministic order."""
     if not ranked or max_candidates <= 0:
         return []
-    best_score = ranked[0][0]
-    candidates = [
-        item for item in ranked[:max_candidates]
-        if item[0] >= best_score * 0.85
-    ]
     ordered: list[list[str]] = []
-    while candidates:
-        weights = [max(1, int(score * 1000)) for score, _ in candidates]
-        selected_index = random.choices(
-            range(len(candidates)), weights=weights, k=1
-        )[0]
-        _, prefix_text = candidates.pop(selected_index)
+    seen: set[tuple[str, ...]] = set()
+    for _, prefix_text in ranked[:max_candidates]:
         prefix = prefix_text.split(SEPARATOR)
-        if len(prefix) >= 2:
+        identity = tuple(prefix)
+        if len(prefix) >= 2 and identity not in seen:
             ordered.append(prefix)
+            seen.add(identity)
     return ordered
 
 
@@ -205,6 +247,23 @@ def _generate_from_prefix(
     return format_tokens(generated)
 
 
+def _is_short_conversational_prompt(prompt_tokens: list[str]) -> bool:
+    """Recognize short social openers so All styles searches dialogue first."""
+    if not prompt_tokens:
+        return False
+    social_openers = {"hello", "hi", "hey", "greetings"}
+    if len(prompt_tokens) <= 5 and prompt_tokens[0] in social_openers:
+        return True
+    social_phrases = {
+        ("how", "are", "you"),
+        ("how", "are", "you", "doing"),
+        ("how", "do", "you", "do"),
+        ("what", "is", "up"),
+        ("what's", "up"),
+    }
+    return tuple(prompt_tokens) in social_phrases
+
+
 def generate_reply(
     model: dict[str, Any],
     prompt: str = "",
@@ -223,29 +282,46 @@ def generate_reply(
         return None
 
     if genre == "all":
-        # Compare actual retrieval scores instead of treating every weak match equally.
-        ranked_by_genre = {}
-        for name, data in corpora.items():
-            ranked = rank_association_starts(data, prompt_tokens)
-            if ranked:
-                ranked_by_genre[name] = ranked
+        ranked_by_genre = {
+            name: ranked
+            for name, data in corpora.items()
+            if (ranked := rank_association_starts(data, prompt_tokens))
+        }
         if not ranked_by_genre:
             return None
-        selected_genre = max(
-            ranked_by_genre,
-            key=lambda name: ranked_by_genre[name][0][0],
-        )
-        ranked = ranked_by_genre[selected_genre]
-    else:
-        selected_genre = genre
-        ranked = rank_association_starts(corpora[selected_genre], prompt_tokens)
 
-    # Some high-ranking openings have incomplete transition chains. Try other
-    # similarly relevant learned openings before declaring that no reply is available.
-    for prefix in ordered_association_starts(ranked):
-        reply = _generate_from_prefix(corpora, selected_genre, prefix, max_words)
-        if reply is not None:
-            return reply
+        preferred = [
+            name for name in ("humorous_conversation", "drama")
+            if name in ranked_by_genre
+        ]
+        remaining = [
+            name for name in ranked_by_genre
+            if name not in preferred
+        ]
+        remaining.sort(
+            key=lambda name: (-ranked_by_genre[name][0][0], name)
+        )
+        if _is_short_conversational_prompt(prompt_tokens):
+            genre_order = preferred + remaining
+        else:
+            genre_order = sorted(
+                ranked_by_genre,
+                key=lambda name: (-ranked_by_genre[name][0][0], name),
+            )
+    else:
+        genre_order = [genre]
+        ranked_by_genre = {
+            genre: rank_association_starts(corpora[genre], prompt_tokens)
+        }
+
+    for selected_genre in genre_order:
+        ranked = ranked_by_genre.get(selected_genre, [])
+        for prefix in ordered_association_starts(ranked):
+            reply = _generate_from_prefix(
+                corpora, selected_genre, prefix, max_words
+            )
+            if reply is not None:
+                return reply
     return None
 
 
