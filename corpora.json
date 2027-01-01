@@ -63,7 +63,7 @@
     ]
   },
   "expository": {
-    "description": "General expository prose. Adds historical explanation, scientific discussion, definitions, and structured descriptions.",
+    "description": "General expository prose and educational dialogue. Adds definitions, question-led teaching, step-by-step explanations, everyday examples, and structured descriptions.",
     "books": [
       {
         "id": 754,
@@ -76,6 +76,12 @@
         "title": "The Origin of Species (review from The Westminster Review)",
         "author": "Thomas Henry Huxley",
         "url": "https://www.gutenberg.org/ebooks/2929"
+      },
+      {
+        "id": 36691,
+        "title": "Conversations on Natural Philosophy, in which the Elements of that Science are Familiarly Explained",
+        "author": "Jane Marcet",
+        "url": "https://www.gutenberg.org/ebooks/36691"
       }
     ]
   },
@@ -241,7 +247,7 @@
     ]
   },
   "nature_and_field_observation": {
-    "description": "Nature writing and field observation. Adds sensory description, careful observation, seasonal language, and accounts of plants, animals, and landscapes.",
+    "description": "Nature writing, field observation, and accessible elementary natural-science teaching. Adds sensory description, careful observation, simple explanations, and examples about plants, animals, and landscapes.",
     "books": [
       {
         "id": 1408,
@@ -260,6 +266,12 @@
         "title": "The Voyage of the Beagle",
         "author": "Charles Darwin",
         "url": "https://www.gutenberg.org/ebooks/944"
+      },
+      {
+        "id": 58421,
+        "title": "The Child's Book of Nature",
+        "author": "Worthington Hooker",
+        "url": "https://www.gutenberg.org/ebooks/58421"
       }
     ]
   },
