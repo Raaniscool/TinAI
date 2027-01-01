@@ -184,6 +184,11 @@ def train_model(
         "books": total_books,
         "training_words": total_words,
         "genres": len(model["corpora"]),
+        "book_ids": sorted(
+            int(book["id"])
+            for details in manifest.values()
+            for book in details["books"]
+        ),
         "source": "Project Gutenberg original plain-text ebooks",
     }
 
