@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 import ssl
 import tempfile
 import unittest
@@ -22,7 +23,7 @@ from train import (
     tokenize,
     train_model,
 )
-from tinai import generate_reply, rank_association_starts
+from tinai import generate_markov_reply, generate_reply, rank_association_starts, rank_sentence_candidates
 
 
 class CorpusTests(unittest.TestCase):
@@ -103,10 +104,10 @@ class CorpusTests(unittest.TestCase):
                 model_path = train_model(root, data_root=data_root, extra_text_paths=[custom])
 
             model = json.loads(model_path.read_text(encoding="utf-8"))
-            self.assertEqual(model["format_version"], 3)
+            self.assertEqual(model["format_version"], 4)
             self.assertEqual(
                 model["model_type"],
-                "word_fourgram_markov_with_learned_associations",
+                "sentence_retrieval_with_fourgram_markov_baseline",
             )
             self.assertIn("fiction", model["corpora"])
             self.assertIn("custom_texts", model["corpora"])
@@ -115,6 +116,14 @@ class CorpusTests(unittest.TestCase):
             )
             self.assertGreater(
                 model["corpora"]["custom_texts"]["sentence_count"], 0
+            )
+            self.assertEqual(
+                model["corpora"]["custom_texts"]["sentence_index"],
+                ["Local words teach TinAI patterns."],
+            )
+            self.assertIn(
+                "local",
+                model["corpora"]["custom_texts"]["sentence_document_frequency"],
             )
             self.assertEqual(model["summary"]["books"], 2)
             self.assertEqual(model["summary"]["gutenberg_books"], 1)
@@ -204,6 +213,23 @@ class CorpusTests(unittest.TestCase):
         self.assertIn("cream" + SEPARATOR + "is", starts)
 
 
+    def test_training_retains_only_complete_sentences_and_document_frequencies(self):
+        sentence_index = []
+        sentence_df = Counter()
+        words, sentences = add_book_counts(
+            {},
+            "One complete sentence. Another sentence that is cut off.",
+            3,
+            transitions_4gram={},
+            sentence_index=sentence_index,
+            sentence_document_frequency=sentence_df,
+        )
+        self.assertEqual(words, 3)
+        self.assertEqual(sentences, 1)
+        self.assertEqual(sentence_index, ["One complete sentence."])
+        self.assertEqual(sentence_df["one"], 1)
+        self.assertEqual(sentence_df["sentence"], 1)
+
     def test_tokenizer_keeps_sentence_punctuation(self):
         self.assertEqual(
             tokenize("Hello, there!"),
@@ -248,7 +274,7 @@ class GenerationTests(unittest.TestCase):
                 }
             }
         }
-        self.assertEqual(generate_reply(toy_model, prompt="hello", genre="fiction"), "Hello world.")
+        self.assertEqual(generate_markov_reply(toy_model, prompt="hello", genre="fiction"), "Hello world.")
 
     def test_prompt_uses_matching_terms_beyond_its_last_two_words(self):
         opening = "butter" + SEPARATOR + "contains"
@@ -307,7 +333,7 @@ class GenerationTests(unittest.TestCase):
             }
         }
         self.assertEqual(
-            generate_reply(model, "Hello", genre="all"),
+            generate_markov_reply(model, "Hello", genre="all"),
             "Hello there friend!",
         )
 
@@ -333,7 +359,7 @@ class GenerationTests(unittest.TestCase):
             }
         }
         self.assertEqual(
-            generate_reply(model, "plants", genre="all"),
+            generate_markov_reply(model, "plants", genre="all"),
             "Plants grow outside.",
         )
 
@@ -368,7 +394,7 @@ class GenerationTests(unittest.TestCase):
         # The old implementation selected the first eligible corpus at random,
         # even though the second corpus had evidence from two prompt terms.
         with patch("tinai.random.choice", side_effect=lambda options: options[0]):
-            reply = generate_reply(model, "plants sunlight", genre="all")
+            reply = generate_markov_reply(model, "plants sunlight", genre="all")
         self.assertEqual(reply, "Plants need sunlight.")
 
     def test_generation_tries_an_alternative_opening_when_first_chain_is_incomplete(self):
@@ -385,7 +411,7 @@ class GenerationTests(unittest.TestCase):
         }
         # First choose the broken opening, then the remaining complete opening.
         with patch("tinai.random.choices", side_effect=[[0], [0]]):
-            reply = generate_reply(model, "topic", genre="fiction")
+            reply = generate_markov_reply(model, "topic", genre="fiction")
         self.assertEqual(reply, "Hello there.")
 
     def test_generation_returns_none_when_seed_cannot_be_completed(self):
@@ -399,7 +425,7 @@ class GenerationTests(unittest.TestCase):
                 }
             }
         }
-        self.assertIsNone(generate_reply(model, "hello", genre="fiction"))
+        self.assertIsNone(generate_markov_reply(model, "hello", genre="fiction"))
 
     def test_generation_returns_none_when_transition_chain_stops_mid_sentence(self):
         prefix = "hello" + SEPARATOR + "there"
@@ -414,7 +440,7 @@ class GenerationTests(unittest.TestCase):
                 }
             }
         }
-        self.assertIsNone(generate_reply(model, "hello", genre="fiction"))
+        self.assertIsNone(generate_markov_reply(model, "hello", genre="fiction"))
 
     def test_unknown_prompt_does_not_fall_back_to_a_random_sentence(self):
         toy_model = {
@@ -432,7 +458,7 @@ class GenerationTests(unittest.TestCase):
             }
         }
         self.assertEqual(
-            generate_reply(toy_model, prompt="hello", genre="fiction"),
+            generate_markov_reply(toy_model, prompt="hello", genre="fiction"),
             None,
         )
 
@@ -457,7 +483,7 @@ class GenerationTests(unittest.TestCase):
             }
         }
         self.assertEqual(
-            generate_reply(model, prompt="hello", genre="fiction"),
+            generate_markov_reply(model, prompt="hello", genre="fiction"),
             "Hello, old chap.",
         )
 
@@ -476,6 +502,110 @@ class GenerationTests(unittest.TestCase):
             fourgram[SEPARATOR.join([",", "old", "chap"])].get(".", 0),
             1,
         )
+
+
+class SentenceRetrievalTests(unittest.TestCase):
+    @staticmethod
+    def make_model(sentences):
+        document_frequency = Counter()
+        for sentence in sentences:
+            document_frequency.update({
+                token for token in tokenize(sentence)
+                if token not in (".", "!", "?", ",", ";", ":")
+            })
+        return {
+            "format_version": 4,
+            "model_type": "sentence_retrieval_with_fourgram_markov_baseline",
+            "corpora": {
+                "test": {
+                    "sentence_index": sentences,
+                    "sentence_document_frequency": dict(document_frequency),
+                }
+            },
+        }
+
+    def test_plant_question_selects_complete_sentence_covering_all_content_words(self):
+        model = self.make_model([
+            "Why milk sours.",
+            "Plants grow in rich soil.",
+            "Plants need sunlight to grow.",
+        ])
+        self.assertEqual(
+            generate_reply(model, "Why do plants need sunlight?", "all"),
+            "Plants need sunlight to grow.",
+        )
+
+    def test_short_social_phrase_uses_phrase_overlap_not_one_common_word(self):
+        model = self.make_model([
+            "How do we show our insanity?",
+            "How are you today?",
+            "Are you going to the garden?",
+        ])
+        self.assertEqual(
+            generate_reply(model, "How are you?", "all"),
+            "How are you today?",
+        )
+
+    def test_greeting_prefers_a_short_complete_greeting_sentence(self):
+        model = self.make_model([
+            "Hello, old chap, you got to work, hey?",
+            "Hello there!",
+            "The children said hello before they entered the room.",
+        ])
+        self.assertEqual(generate_reply(model, "Hello", "all"), "Hello there!")
+
+    def test_retrieval_returns_the_source_sentence_without_markov_splicing(self):
+        source = "The river flows downhill because gravity pulls the water."
+        model = self.make_model([
+            source,
+            "A mountain stream runs through the forest.",
+        ])
+        self.assertEqual(
+            generate_reply(model, "Why does a river flow downhill?", "all"),
+            source,
+        )
+
+    def test_low_coverage_prompt_does_not_return_an_unrelated_sentence(self):
+        model = self.make_model([
+            "Why milk sours.",
+            "Plants grow in rich soil.",
+        ])
+        self.assertIsNone(
+            generate_reply(model, "Why do plants need sunlight?", "all")
+        )
+
+    def test_max_words_limits_candidates_without_truncating_sentences(self):
+        model = self.make_model([
+            "Plants need sunlight to grow.",
+            "Plants use sunlight.",
+        ])
+        self.assertEqual(
+            generate_reply(model, "plants sunlight", "all", max_words=3),
+            "Plants use sunlight.",
+        )
+
+    def test_selected_genre_is_respected(self):
+        model = self.make_model(["Plants need sunlight to grow."])
+        model["corpora"]["other"] = self.make_model(
+            ["A river flows downhill."]
+        )["corpora"]["test"]
+        self.assertEqual(
+            generate_reply(model, "plants sunlight", "test"),
+            "Plants need sunlight to grow.",
+        )
+        self.assertIsNone(generate_reply(model, "river downhill", "test"))
+
+    def test_sentence_ranker_reports_relevance_scores_in_descending_order(self):
+        corpus = self.make_model([
+            "Plants need sunlight to grow.",
+            "Plants grow in soil.",
+            "Milk sours quickly.",
+        ])["corpora"]["test"]
+        ranked = rank_sentence_candidates(
+            corpus, tokenize("plants need sunlight")
+        )
+        self.assertTrue(ranked)
+        self.assertGreaterEqual(ranked[0][0], ranked[-1][0])
 
 
 if __name__ == "__main__":
