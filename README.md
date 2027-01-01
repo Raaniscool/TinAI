@@ -1,8 +1,8 @@
 # TinAI
 
-TinAI is an experimental, local English-text learner. The current milestone is to learn word-to-word patterns from diverse, human-authored English texts and generate short, imperfect replies on a CPU.
+TinAI is an experimental, local English-text learner. It learns word transitions and sentence-level co-occurrence associations from human-authored English texts, then uses the user's full message to select a learned starting context before generating a short reply.
 
-> **Research honesty:** the current model is a genre-balanced word trigram / Markov language model. It imitates local word patterns. It does not understand meaning, reason, or hold beliefs. It is a baseline to measure before trying a more capable architecture.
+> **Research honesty:** TinAI is still a word-level Markov model, not a semantic or reasoning model. Its association index measures which words occurred in the same training sentences and ranks sentence openings using corpus-derived inverse-frequency weights. It does not understand meaning, reason, or hold beliefs. There are no hardcoded greeting/question-to-reply mappings; when no informative learned association exists, TinAI reports that limitation rather than selecting an unrelated random sentence.
 
 ## Run TinAI as a normal Windows program
 
@@ -32,7 +32,7 @@ Settings are saved locally in %LOCALAPPDATA%\\TinAI\\settings.json. Chat history
 
 TinAI now has **21 separate corpora containing 70 unique books**. They cover narrative fiction, drama, civic essays, general exposition, memoirs, diaries, letters, travel writing, philosophy, poetry, folklore, nature writing, astronomy, social observation, economics, cooking, English grammar, biology, history, humorous conversation, and everyday/adventure fiction.
 
-Each book is capped at 8,000 training words, giving a maximum of 560,000 built-in training words (the actual total depends on usable source text). Each corpus gets its own transition table. When TinAI is set to All styles, it selects one corpus for an entire reply instead of mixing styles word by word. This keeps a large book from dominating the model and makes the corpora independently selectable.
+Each book is capped at 8,000 training words, giving a maximum of 560,000 built-in training words (the actual total depends on usable source text). Each corpus gets its own transition table and learned association index. During training, each sentence word is associated with that sentence's opening words. At chat time, TinAI scores those openings against all informative words in the user's message, then continues generation using the selected corpus's word-transition table. Common words carry less weight than rarer words based on their observed frequency. When TinAI is set to All styles, it chooses among corpora that contain a learned association rather than falling back to a random corpus. This is statistical co-occurrence, not semantic understanding.
 
 See CORPORA.md for every title, human author or translator, eBook ID, source page, and data-handling notes.
 
@@ -74,7 +74,7 @@ py tinai.py --chat
 
 - tinai_gui.py — graphical Windows application.
 - tinai.py — generation logic and optional terminal interface.
-- train.py — corpus downloader, text cleaning, and model trainer.
+- train.py — corpus downloader, front-matter cleaning, association-index builder, and model trainer.
 - corpora.json — auditable source manifest.
 - test_tinai.py and test_tinai_gui.py — automated tests.
 - build_windows.bat — local Windows GUI executable builder.
@@ -82,7 +82,7 @@ py tinai.py --chat
 
 ## Limitations and next experiments
 
-This prototype has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Its output may be repetitive, historically dated, or grammatically odd. Next steps should create held-out validation text, measure perplexity, compare corpus effects, and test a small neural baseline before claiming language improvement.
+This prototype has no learned subword tokenizer, neural embeddings, semantic representation, conversation memory, or factuality checking. Its sentence associations are based on exact word overlap, so it will not recognize synonyms or understand a message just because it is related in meaning. The association-model update changes the saved model format; an older saved model must be retrained once in this build. Its output may be repetitive, historically dated, or grammatically odd. Next steps should create held-out validation text, measure perplexity, compare corpus effects, and test a small neural baseline before claiming language improvement.
 
 
 ## HTTPS certificate errors
