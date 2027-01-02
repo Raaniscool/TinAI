@@ -6,6 +6,7 @@ on:
       - research/multiturn-chat-evaluation-2027-01
     paths:
       - ".github/workflows/multiturn-evaluation.yml"
+      - ".github/workflows/capacity-multiturn-evaluation.yml"
       - "experiments/small_lm/evaluate_dialogues.py"
       - "MULTITURN_EVALUATION.json"
       - "MULTITURN_EVALUATION.md"
