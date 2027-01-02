@@ -1,0 +1,206 @@
+name: TinAI 10M FineWeb-Edu Pretraining Stage 1
+
+on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - "experiments/small_lm/10M_PRETRAIN_STAGE1.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tinai-10m-fineweb-pretrain
+  cancel-in-progress: false
+
+jobs:
+  pretrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download audited FineWeb-Edu corpus
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Corpus
+          path: data/processed/fineweb-edu
+          repository: ${{ github.repository }}
+          run-id: "53252215303"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download verified FineWeb-Edu tokenizer
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Tokenizer-8192
+          path: artifacts/fineweb-edu-10m
+          repository: ${{ github.repository }}
+          run-id: "53264751541"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download exact full-corpus token audit
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Exact-Token-Audit
+          path: runs/fineweb-edu-10m/audit
+          repository: ${{ github.repository }}
+          run-id: "53265392176"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+
+      - name: Verify corpus, tokenizer, audit, and model configuration
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from tokenizers import Tokenizer
+
+          corpus = Path("data/processed/fineweb-edu")
+          tokenizer_dir = Path("artifacts/fineweb-edu-10m")
+          audit_dir = Path("runs/fineweb-edu-10m/audit")
+          required = [
+              corpus / "train.jsonl",
+              corpus / "validation.jsonl",
+              corpus / "test.jsonl",
+              tokenizer_dir / "tokenizer.json",
+              tokenizer_dir / "tokenizer_config.json",
+              audit_dir / "dataset-audit.json",
+              audit_dir / "token-budget.json",
+          ]
+          missing = [str(path) for path in required if not path.is_file()]
+          if missing:
+              raise SystemExit(f"Missing pretraining inputs: {missing}")
+
+          manifest = json.loads((corpus / "dataset_manifest.json").read_text())
+          report = json.loads((audit_dir / "dataset-audit.json").read_text())
+          budget = json.loads((audit_dir / "token-budget.json").read_text())
+          metadata = json.loads((tokenizer_dir / "tokenizer_config.json").read_text())
+          tokenizer = Tokenizer.from_file(str(tokenizer_dir / "tokenizer.json"))
+
+          assert manifest["accepted_words_approximate"] >= 100_000_000
+          assert report["status"] == "passed"
+          assert report["cross_split_duplicate_text_records"] == 0
+          assert budget["vocabulary_size"] == 8192
+          assert budget["training_bpe_tokens"] == 142_533_318
+          assert tokenizer.get_vocab_size() == 8192
+          assert metadata["vocab_size"] == 8192
+          assert metadata["trained_documents"] == 113820
+
+          print(json.dumps({
+              "corpus_words": manifest["accepted_words_approximate"],
+              "training_documents": budget["splits"]["train"]["documents"],
+              "training_bpe_tokens": budget["training_bpe_tokens"],
+              "validation_bpe_tokens": budget["splits"]["validation"]["bpe_tokens"],
+              "test_bpe_tokens": budget["splits"]["test"]["bpe_tokens"],
+              "vocabulary_size": tokenizer.get_vocab_size(),
+              "parameters_expected": 10_126_336,
+          }, indent=2))
+          PY
+
+      - name: Run regression tests before training
+        run: python -m unittest test_small_lm -v
+
+      - name: Pretrain 10M TinAI on the full FineWeb-Edu training split
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p runs/fineweb-edu-10m-pretrain-stage1
+          /usr/bin/time -v python -m experiments.small_lm.train \
+            --train data/processed/fineweb-edu/train.jsonl \
+            --validation data/processed/fineweb-edu/validation.jsonl \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --output-dir runs/fineweb-edu-10m-pretrain-stage1 \
+            --sequence-length 512 \
+            --batch-size 2 \
+            --layers 10 \
+            --heads 8 \
+            --width 256 \
+            --dropout 0.05 \
+            --max-steps 15000 \
+            --eval-interval 500 \
+            --eval-batches 8 \
+            --threads 2 \
+            --seed 17 2>&1 | tee runs/fineweb-edu-10m-pretrain-stage1/training.log
+
+      - name: Evaluate the pretrained checkpoint on the fixed 30-prompt set
+        run: |
+          python -m experiments.small_lm.evaluate \
+            --checkpoint runs/fineweb-edu-10m-pretrain-stage1/model.pt \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --output runs/fineweb-edu-10m-pretrain-stage1/evaluation.json \
+            --seed 17 \
+            --max-new-tokens 80 \
+            --min-new-tokens 12
+
+      - name: Verify stage totals and capture peak memory
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          root = Path("runs/fineweb-edu-10m-pretrain-stage1")
+          metrics = json.loads((root / "metrics.json").read_text())
+          evaluation = json.loads((root / "evaluation.json").read_text())
+          log = (root / "training.log").read_text(errors="replace")
+          peak_match = re.search(r"Maximum resident set size \\(kbytes\\): (\\d+)", log)
+          if not peak_match:
+              raise SystemExit("Peak RSS measurement missing from GNU time output")
+          peak_mb = round(int(peak_match.group(1)) / 1024, 2)
+
+          assert metrics["parameters"] == 10_126_336
+          assert metrics["max_steps"] == 15_000
+          assert metrics["steps_completed_total"] == 15_000
+          assert metrics["tokens_seen"] >= 15_000_000, metrics["tokens_seen"]
+          assert metrics["train_target_tokens"] >= 142_500_000
+          assert evaluation["count"] == 30
+          assert metrics["initialized_from_checkpoint"] is False
+
+          summary = {
+              "stage": 1,
+              "parameters": metrics["parameters"],
+              "training_steps": metrics["max_steps"],
+              "tokens_seen_this_stage": metrics["tokens_seen"],
+              "tokens_seen_cumulative": metrics["tokens_seen_total"],
+              "training_split_target_tokens_including_document_markers":
+                  metrics["train_target_tokens"],
+              "training_tokens_per_second": metrics["training_tokens_per_second_excluding_validation"],
+              "elapsed_seconds": metrics["elapsed_seconds"],
+              "peak_rss_megabytes": peak_mb,
+              "validation_subset_loss": metrics["last_validation_subset_loss"],
+              "fixed_evaluation_prompt_count": evaluation["count"],
+              "optimizer_state_saved": True,
+              "quality_note": "Human response ratings have not been assigned; the evaluation artifact contains raw generations only.",
+          }
+          (root / "pretrain-summary.json").write_text(
+              json.dumps(summary, indent=2) + "\\n", encoding="utf-8"
+          )
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Upload stage 1 checkpoint and evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-10M-FineWeb-Pretrain-Stage1
+          path: |
+            runs/fineweb-edu-10m-pretrain-stage1/model.pt
+            runs/fineweb-edu-10m-pretrain-stage1/metrics.json
+            runs/fineweb-edu-10m-pretrain-stage1/evaluation.json
+            runs/fineweb-edu-10m-pretrain-stage1/pretrain-summary.json
+            runs/fineweb-edu-10m-pretrain-stage1/training.log
+          if-no-files-found: error
+          retention-days: 30
