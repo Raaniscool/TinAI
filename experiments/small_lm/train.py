@@ -13,7 +13,7 @@ from typing import Any
 try:
     import torch
     from torch import nn
-    from torch.utils.data import DataLoader, Dataset
+    from torch.utils.data import DataLoader, Dataset, Subset
 except ImportError as exc:
     torch = None
     nn = None
@@ -102,25 +102,40 @@ def _memory_megabytes() -> float | None:
 
 
 def _evaluate(model, dataset, batch_size: int, pad_id: int, max_batches: int) -> float | None:
-    if dataset is None:
+    """Return token-weighted NLL over a deterministic, evenly spaced subset."""
+    if dataset is None or len(dataset) == 0:
         return None
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
-    losses: list[float] = []
+    sample_count = min(len(dataset), batch_size * max_batches)
+    if sample_count < len(dataset):
+        indices = torch.linspace(
+            0, len(dataset) - 1, steps=sample_count
+        ).round().long().unique().tolist()
+        sampled_dataset = Subset(dataset, indices)
+    else:
+        sampled_dataset = dataset
+    loader = DataLoader(
+        sampled_dataset, batch_size=batch_size, shuffle=False, num_workers=0
+    )
+    total_nll = 0.0
+    total_tokens = 0
     model.eval()
     with torch.inference_mode():
-        for batch_index, (inputs, targets) in enumerate(loader):
-            if batch_index >= max_batches:
-                break
+        for inputs, targets in loader:
             logits = model(inputs)
-            loss = nn.functional.cross_entropy(
+            token_count = int(targets.ne(pad_id).sum().item())
+            if token_count == 0:
+                continue
+            nll = nn.functional.cross_entropy(
                 logits.reshape(-1, logits.size(-1)),
                 targets.reshape(-1),
                 ignore_index=pad_id,
+                reduction="sum",
             )
-            if torch.isfinite(loss):
-                losses.append(float(loss.item()))
+            if torch.isfinite(nll):
+                total_nll += float(nll.item())
+                total_tokens += token_count
     model.train()
-    return sum(losses) / len(losses) if losses else None
+    return total_nll / total_tokens if total_tokens else None
 
 
 def train_model(args: argparse.Namespace) -> dict[str, Any]:
@@ -191,9 +206,11 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
     history: list[dict[str, float | int | None]] = []
     tokens_seen = 0
     started = time.perf_counter()
+    training_step_seconds = 0.0
     last_validation_subset_loss = None
 
     for step in range(1, args.max_steps + 1):
+        step_started = time.perf_counter()
         try:
             inputs, targets = next(iterator)
         except StopIteration:
@@ -213,6 +230,7 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
+        training_step_seconds += time.perf_counter() - step_started
         valid_tokens = int(targets.ne(pad_id).sum().item())
         tokens_seen += valid_tokens
 
@@ -256,7 +274,11 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "dropout": args.dropout,
         "tokens_seen": tokens_seen,
         "elapsed_seconds": round(elapsed, 3),
-        "training_tokens_per_second": round(tokens_seen / elapsed, 2),
+        "training_step_seconds_excluding_validation": round(training_step_seconds, 3),
+        "training_tokens_per_second_excluding_validation": round(
+            tokens_seen / max(training_step_seconds, 1e-9), 2
+        ),
+        "wall_tokens_per_second_including_validation": round(tokens_seen / elapsed, 2),
         "last_validation_subset_loss": last_validation_subset_loss,
         "approximate_validation_subset_perplexity": (
             round(math.exp(last_validation_subset_loss), 4)
