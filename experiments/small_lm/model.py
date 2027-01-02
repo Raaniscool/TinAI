@@ -140,6 +140,7 @@ if torch is not None:
             self,
             input_ids,
             max_new_tokens: int = 80,
+            min_new_tokens: int = 0,
             temperature: float = 0.8,
             top_k: int | None = 40,
             eos_token_id: int | None = None,
@@ -149,10 +150,15 @@ if torch is not None:
                 raise ValueError("temperature must be greater than zero")
             if max_new_tokens < 0:
                 raise ValueError("max_new_tokens cannot be negative")
+            if min_new_tokens < 0 or min_new_tokens > max_new_tokens:
+                raise ValueError("min_new_tokens must be between zero and max_new_tokens")
             self.eval()
-            for _ in range(max_new_tokens):
+            for step_index in range(max_new_tokens):
                 context = input_ids[:, -self.config.block_size:]
                 logits = self(context)[:, -1, :] / temperature
+                if eos_token_id is not None and step_index < min_new_tokens:
+                    if 0 <= eos_token_id < logits.size(-1):
+                        logits[:, eos_token_id] = float("-inf")
                 if forbidden_token_ids:
                     valid_forbidden = [
                         token_id for token_id in forbidden_token_ids
