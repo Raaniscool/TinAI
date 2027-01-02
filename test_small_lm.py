@@ -232,8 +232,12 @@ class DatasetAuditTests(unittest.TestCase):
             )
             report = audit_dataset(root)
             self.assertEqual(report["status"], "passed")
-            self.assertEqual(report["source_index_ranges"]["train"]["book.txt"]["maximum"], 2)
-            self.assertEqual(report["source_index_ranges"]["validation"]["book.txt"]["minimum"], 6)
+            self.assertEqual(
+                report["splits"]["train"]["source_index_ranges"]["book.txt"]["maximum"], 2
+            )
+            self.assertEqual(
+                report["splits"]["validation"]["source_index_ranges"]["book.txt"]["minimum"], 6
+            )
 
 
 @unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
