@@ -2,6 +2,7 @@ from pathlib import Path
 import unittest
 
 from experiments.small_lm.evaluate import read_numbered_prompts
+from experiments.small_lm.evaluate_test import count_assistant_utf8_bytes
 
 
 ROOT = Path(__file__).resolve().parent
@@ -25,6 +26,23 @@ class CapacityEvaluationPromptTests(unittest.TestCase):
         }
         self.assertEqual(len(capacity), 30)
         self.assertTrue(capacity.isdisjoint(development))
+
+    def test_heldout_assistant_byte_count_uses_utf8_bytes(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test.jsonl"
+            record = {
+                "messages": [
+                    {"role": "user", "text": "hello"},
+                    {"role": "assistant", "text": "café"},
+                    {"role": "user", "text": "again"},
+                    {"role": "assistant", "text": "OK"},
+                ]
+            }
+            path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+            self.assertEqual(count_assistant_utf8_bytes(path), 7)
 
 
 if __name__ == "__main__":
