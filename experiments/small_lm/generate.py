@@ -54,12 +54,14 @@ def generate_text(
     max_new_tokens: int = 80,
     temperature: float = 0.8,
     top_k: int = 40,
+    min_new_tokens: int = 0,
 ) -> str:
     prefix = [int(special_tokens["[BOS]"]), *tokenizer.encode(prompt).ids]
     input_ids = torch.tensor([prefix], dtype=torch.long)
     generated = model.generate(
         input_ids,
         max_new_tokens=max_new_tokens,
+        min_new_tokens=min_new_tokens,
         temperature=temperature,
         top_k=top_k,
         eos_token_id=int(special_tokens["[EOS]"]),
@@ -86,11 +88,12 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, default=80)
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=40)
+    parser.add_argument("--min-new-tokens", type=int, default=0)
     args = parser.parse_args()
     model, tokenizer, special = load_model(args.checkpoint, args.tokenizer)
     print(generate_text(
         model, tokenizer, special, args.prompt,
-        args.max_new_tokens, args.temperature, args.top_k,
+        args.max_new_tokens, args.temperature, args.top_k, args.min_new_tokens,
     ))
 
 
