@@ -511,7 +511,7 @@ class ResumablePretrainingTests(unittest.TestCase):
             )
             bad_args = make_args(root / "bad-resume", second_output / "model.pt")
             bad_args.tokenizer = str(changed_tokenizer / "tokenizer.json")
-            with self.assertRaisesRegex(ValueError, "different tokenizer"):
+            with self.assertRaisesRegex(ValueError, "different tokenizer file"):
                 train_model(bad_args)
 
 
@@ -626,28 +626,17 @@ class ResumablePretrainingTests(unittest.TestCase):
             self.assertEqual(max(optimizer_steps), 3)
 
             changed_tokenizer = root / "different-tokenizer"
-            alternate_train_path = root / "alternate-train.jsonl"
-            alternate_records = [
-                {
-                    "document_id": f"alternate-{index}",
-                    "source": "alternate-source",
-                    "text": (
-                        "Astronomy, ecology, mathematics, and history explore "
-                        "different subjects. Galaxies, forests, rivers, equations, "
-                        f"and historical records appear in example {index}."
-                    ) * 16,
-                }
-                for index in range(18)
-            ]
-            alternate_train_path.write_text(
-                "".join(json.dumps(item) + "\n" for item in alternate_records),
+            changed_tokenizer.mkdir()
+            original_tokenizer = tokenizer_dir / "tokenizer.json"
+            changed_tokenizer_file = changed_tokenizer / "tokenizer.json"
+            changed_tokenizer_file.write_text(
+                original_tokenizer.read_text(encoding="utf-8") + "\n",
                 encoding="utf-8",
             )
-            alternate_metadata = train_tokenizer(
-                alternate_train_path, changed_tokenizer,
-                vocab_size=512, min_frequency=1
+            (changed_tokenizer / "tokenizer_config.json").write_text(
+                (tokenizer_dir / "tokenizer_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
             )
-            self.assertGreaterEqual(alternate_metadata["vocab_size"], 260)
             bad_args = make_args(root / "bad-resume", second_output / "model.pt")
             bad_args.tokenizer = str(changed_tokenizer / "tokenizer.json")
             with self.assertRaisesRegex(ValueError, "different tokenizer"):
