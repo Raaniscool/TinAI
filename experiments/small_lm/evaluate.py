@@ -1,0 +1,108 @@
+"""Save exact generations for TinAI's existing prompt set; no automatic grading."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import time
+from pathlib import Path
+
+from experiments.small_lm.generate import generate_text, load_model
+
+
+def read_numbered_prompts(path: str | Path) -> list[dict[str, object]]:
+    prompts = []
+    pattern = re.compile(r"^\s*(\d+)\.\s+(.+?)\s*$")
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        match = pattern.match(line)
+        if match:
+            prompts.append({"number": int(match.group(1)), "prompt": match.group(2)})
+    return prompts
+
+
+def evaluate(
+    prompts_path: str | Path,
+    checkpoint_path: str | Path,
+    tokenizer_path: str | Path,
+    output_path: str | Path,
+    max_new_tokens: int = 80,
+    temperature: float = 0.8,
+    top_k: int = 40,
+    seed: int = 17,
+) -> dict[str, object]:
+    import torch
+
+    torch.manual_seed(seed)
+    model, tokenizer, special = load_model(checkpoint_path, tokenizer_path)
+    prompts = read_numbered_prompts(prompts_path)
+    if not prompts:
+        raise ValueError(f"No numbered prompts found in {prompts_path}")
+    results = []
+    for item in prompts:
+        started = time.perf_counter()
+        response = generate_text(
+            model, tokenizer, special, str(item["prompt"]),
+            max_new_tokens, temperature, top_k,
+        )
+        elapsed = time.perf_counter() - started
+        results.append({
+            "number": item["number"],
+            "prompt": item["prompt"],
+            "response": response,
+            "latency_seconds": round(elapsed, 4),
+            "response_words": len(response.split()),
+            "human_scores": None,
+            "factuality": "not_checked",
+        })
+        print(f'{item["number"]:02d}. {item["prompt"]}\n    {response}', flush=True)
+
+    report = {
+        "format_version": 1,
+        "checkpoint": str(checkpoint_path),
+        "tokenizer": str(tokenizer_path),
+        "prompt_source": str(prompts_path),
+        "seed": seed,
+        "sampling": {
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
+            "top_k": top_k,
+        },
+        "count": len(results),
+        "results": results,
+        "warning": (
+            "Exact generations only. Human relevance, coherence, grammar, "
+            "completeness, and factuality scores have not been assigned."
+        ),
+    }
+    destination = Path(output_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--prompts",
+        default=str(Path(__file__).resolve().parents[2] / "EVALUATION_PROMPTS.md"),
+    )
+    parser.add_argument("--checkpoint", default="runs/first/model.pt")
+    parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
+    parser.add_argument("--output", default="runs/first/evaluation.json")
+    parser.add_argument("--max-new-tokens", type=int, default=80)
+    parser.add_argument("--temperature", type=float, default=0.8)
+    parser.add_argument("--top-k", type=int, default=40)
+    parser.add_argument("--seed", type=int, default=17)
+    args = parser.parse_args()
+    report = evaluate(
+        args.prompts, args.checkpoint, args.tokenizer, args.output,
+        args.max_new_tokens, args.temperature, args.top_k, args.seed,
+    )
+    print(f'Saved {report["count"]} generations to {args.output}')
+
+
+if __name__ == "__main__":
+    main()
