@@ -63,6 +63,7 @@ jobs:
           python -m experiments.small_lm.data \
             data/raw/BabyLM-2026-Strict-Small \
             --document-mode line \
+            --min-characters 1 \
             --split-strategy sequential \
             --output data/processed/babylm
 
