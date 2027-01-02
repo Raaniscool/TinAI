@@ -27,7 +27,7 @@ class OASSTPreparationTests(unittest.TestCase):
     def _write(self, path, records):
         with gzip.open(path, "wt", encoding="utf-8") as handle:
             for item in records:
-                handle.write(json.dumps(item) + "\\n")
+                handle.write(json.dumps(item) + "\n")
 
     def _read_all(self, output):
         return [
@@ -60,8 +60,8 @@ class OASSTPreparationTests(unittest.TestCase):
             saved = self._read_all(output)
             self.assertEqual(sum(report["split_examples"].values()), len(saved))
             latest = next(item for item in saved if item["document_id"] == "a2")
-            self.assertIn("<|user|>\\nWhat is a lake?", latest["text"])
-            self.assertIn("<|assistant|>\\nA lake is inland water.", latest["text"])
+            self.assertIn("<|user|>\nWhat is a lake?", latest["text"])
+            self.assertIn("<|assistant|>\nA lake is inland water.", latest["text"])
             self.assertTrue(latest["text"].endswith("<|end|>"))
 
     def test_tree_split_is_stable_and_never_leaks_sibling_turns(self):
