@@ -79,7 +79,7 @@ class AssistantOnlyDataset(Dataset):
                     text = message.get("text")
                     if role != expected_role or not isinstance(text, str) or not text.strip():
                         raise ValueError(f"Invalid alternating chat messages at {path}:{line_number}")
-                    marker = "<|user|>\\n" if role == "user" else "<|assistant|>\\n"
+                    marker = "<|user|>\n" if role == "user" else "<|assistant|>\n"
                     marker_ids = tokenizer.encode(marker).ids
                     content_ids = tokenizer.encode(text).ids
                     ids.extend(marker_ids)
@@ -90,7 +90,7 @@ class AssistantOnlyDataset(Dataset):
                         ids.append(int(eos_token_id))
                         supervised.append(True)
                     else:
-                        newline_ids = tokenizer.encode("\\n").ids
+                        newline_ids = tokenizer.encode("\n").ids
                         ids.extend(newline_ids)
                         supervised.extend([False] * len(newline_ids))
                     expected_role = "assistant" if role == "user" else "user"
@@ -318,7 +318,7 @@ def train_chat(args: argparse.Namespace) -> dict[str, Any]:
     }
     torch.save(checkpoint, output_dir / "model.pt")
     (output_dir / "metrics.json").write_text(
-        json.dumps(metrics, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(metrics, indent=2) + "\n", encoding="utf-8"
     )
     return metrics
 
