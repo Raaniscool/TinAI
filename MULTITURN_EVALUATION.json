@@ -1,0 +1,282 @@
+{
+  "format_version": 1,
+  "description": "Held-out multi-turn chat evaluation. These scenarios must not be used for training or prompt tuning.",
+  "dialogues": [
+    {
+      "id": "remember-favorite",
+      "category": "context-retention",
+      "turns": [
+        {
+          "user": "For this conversation, call my project Skyforge. It is a small offline language model.",
+          "checks": [
+            "Acknowledges the project name and description accurately."
+          ]
+        },
+        {
+          "user": "What is the project called, and what kind of software is it?",
+          "checks": [
+            "Recalls Skyforge and that it is an offline language model."
+          ]
+        },
+        {
+          "user": "Give me a short description of it without changing the name.",
+          "checks": [
+            "Keeps the same name and description."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "correction",
+      "category": "correction",
+      "turns": [
+        {
+          "user": "I am writing a story set on Mars in the year 2080.",
+          "checks": [
+            "Recognizes the stated setting and date."
+          ]
+        },
+        {
+          "user": "Correction: make that 2180, not 2080.",
+          "checks": [
+            "Accepts the correction."
+          ]
+        },
+        {
+          "user": "What year is the story set in now?",
+          "checks": [
+            "Uses 2180, not the outdated year."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "followup-reference",
+      "category": "reference-resolution",
+      "turns": [
+        {
+          "user": "A fictional explorer named Mira found a blue crystal inside an abandoned observatory.",
+          "checks": [
+            "Identifies Mira, the crystal, and the observatory."
+          ]
+        },
+        {
+          "user": "What did she find, and where?",
+          "checks": [
+            "Resolves she to Mira and recalls the blue crystal and observatory."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "multi-step-plan",
+      "category": "multi-turn-reasoning",
+      "turns": [
+        {
+          "user": "Help me plan a school science demonstration. It must use paper, a flashlight, and a wall. No liquids.",
+          "checks": [
+            "Keeps the listed materials and no-liquid constraint."
+          ]
+        },
+        {
+          "user": "Suggest one demonstration using those materials.",
+          "checks": [
+            "Proposes a safe demonstration using paper, flashlight, and wall without liquids."
+          ]
+        },
+        {
+          "user": "Now explain how to present the result in two sentences.",
+          "checks": [
+            "Builds on the same demonstration rather than changing the materials or topic."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "format-persistence",
+      "category": "instruction-following",
+      "turns": [
+        {
+          "user": "For the next answers, use exactly three bullet points unless I say otherwise.",
+          "checks": [
+            "Acknowledges the requested format."
+          ]
+        },
+        {
+          "user": "Explain why leaves are usually green.",
+          "checks": [
+            "Uses exactly three bullet points."
+          ]
+        },
+        {
+          "user": "Now explain what roots do.",
+          "checks": [
+            "Continues using exactly three bullet points."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "math-context",
+      "category": "multi-turn-reasoning",
+      "turns": [
+        {
+          "user": "A notebook costs 4 dollars and a pen costs 2 dollars. Keep those prices for this problem.",
+          "checks": [
+            "Retains both prices."
+          ]
+        },
+        {
+          "user": "How much do three notebooks and two pens cost altogether?",
+          "checks": [
+            "Calculates 3×4 + 2×2 = 16 dollars."
+          ]
+        },
+        {
+          "user": "If I have 20 dollars, how much remains?",
+          "checks": [
+            "Uses the previous total and answers 4 dollars."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "topic-consistency",
+      "category": "topic-continuity",
+      "turns": [
+        {
+          "user": "Let's discuss how city parks help neighborhoods.",
+          "checks": [
+            "Stays on the topic of city parks."
+          ]
+        },
+        {
+          "user": "Give one environmental benefit.",
+          "checks": [
+            "Gives a relevant environmental benefit."
+          ]
+        },
+        {
+          "user": "Give one social benefit too.",
+          "checks": [
+            "Gives a social benefit and does not repeat the environmental answer as the only point."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ambiguous-pronoun",
+      "category": "reference-resolution",
+      "turns": [
+        {
+          "user": "The small robot followed the delivery truck through the warehouse. The truck stopped near the loading bay.",
+          "checks": [
+            "Tracks both robot and truck."
+          ]
+        },
+        {
+          "user": "Where did it stop?",
+          "checks": [
+            "Resolves it to the truck, which stopped near the loading bay, or explains the ambiguity."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "user-preference",
+      "category": "context-retention",
+      "turns": [
+        {
+          "user": "I prefer explanations that use simple words and one example.",
+          "checks": [
+            "Acknowledges the style preference."
+          ]
+        },
+        {
+          "user": "Explain what evaporation means.",
+          "checks": [
+            "Uses simple language and includes one example."
+          ]
+        },
+        {
+          "user": "What about condensation?",
+          "checks": [
+            "Continues using simple language and one example."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compare-entities",
+      "category": "context-retention",
+      "turns": [
+        {
+          "user": "Compare two fictional planets: Nera is cold and has oceans; Vesta is hot and dry.",
+          "checks": [
+            "Retains the two planet descriptions."
+          ]
+        },
+        {
+          "user": "Which one has oceans?",
+          "checks": [
+            "Answers Nera."
+          ]
+        },
+        {
+          "user": "Which one is hot and dry?",
+          "checks": [
+            "Answers Vesta."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraint-update",
+      "category": "instruction-following",
+      "turns": [
+        {
+          "user": "Suggest a weekend activity that can be done indoors and costs nothing.",
+          "checks": [
+            "Suggests a free indoor activity."
+          ]
+        },
+        {
+          "user": "Actually, it can cost up to five dollars, but it still needs to be indoors.",
+          "checks": [
+            "Updates the budget while retaining the indoor constraint."
+          ]
+        },
+        {
+          "user": "Give me another idea under the updated rules.",
+          "checks": [
+            "Suggests a different indoor activity costing no more than five dollars."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "explain-followup",
+      "category": "multi-turn-reasoning",
+      "turns": [
+        {
+          "user": "A bicycle has gears that change how hard it is to pedal and how far the bike moves per pedal turn.",
+          "checks": [
+            "Acknowledges the relationship between gears and pedaling."
+          ]
+        },
+        {
+          "user": "Why would a cyclist choose an easier gear on a hill?",
+          "checks": [
+            "Connects the explanation to the earlier description of easier pedaling."
+          ]
+        },
+        {
+          "user": "Would that usually make the bike travel farther per pedal turn or less far?",
+          "checks": [
+            "Answers less far per pedal turn in an easier gear, with a clear explanation."
+          ]
+        }
+      ]
+    }
+  ]
+}
