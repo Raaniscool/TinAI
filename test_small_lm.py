@@ -77,6 +77,33 @@ class DataPreparationTests(unittest.TestCase):
         self.assertFalse(sets[1] & sets[2])
         self.assertEqual(sum(map(len, first.values())), len(docs))
 
+    def test_source_split_holds_out_entire_source_files(self):
+        docs = [
+            Document(f"{source}-{line}", f"{source}.txt", f"Unique text from {source} line {line}.")
+            for source in range(6)
+            for line in range(10)
+        ]
+        first = split_documents(docs, seed=31, strategy="source")
+        second = split_documents(docs, seed=31, strategy="source")
+        self.assertEqual(
+            {name: [doc.document_id for doc in items] for name, items in first.items()},
+            {name: [doc.document_id for doc in items] for name, items in second.items()},
+        )
+        memberships = {}
+        for split_name, items in first.items():
+            for document in items:
+                memberships.setdefault(document.source, set()).add(split_name)
+        self.assertTrue(all(len(splits) == 1 for splits in memberships.values()))
+        self.assertEqual(set(memberships), {f"{source}.txt" for source in range(6)})
+
+    def test_source_split_requires_three_distinct_sources(self):
+        docs = [
+            Document(str(index), "one.txt", f"One {index}.")
+            for index in range(3)
+        ]
+        with self.assertRaisesRegex(ValueError, "three distinct source"):
+            split_documents(docs, strategy="source")
+
     def test_existing_evaluation_file_contains_exactly_30_prompts(self):
         root = Path(__file__).resolve().parent
         prompts = read_numbered_prompts(root / "EVALUATION_PROMPTS.md")
@@ -99,6 +126,7 @@ class DataPreparationTests(unittest.TestCase):
             self.assertTrue((output / "test.jsonl").exists())
             saved = json.loads((output / "dataset_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["format_version"], 1)
+            self.assertEqual(saved["split_strategy"], "document")
 
 
 @unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
