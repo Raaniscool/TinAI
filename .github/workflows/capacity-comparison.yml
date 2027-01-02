@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tinai-capacity-comparison-\${{ github.ref }}
+  group: tinai-capacity-comparison-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -164,16 +164,16 @@ jobs:
         run: |
           python -m experiments.small_lm.train_tokenizer \
             --training-jsonl data/processed/babylm/train.jsonl \
-            --output-dir artifacts/\${{ matrix.id }} \
-            --vocab-size \${{ matrix.vocab_size }}
+            --output-dir artifacts/${{ matrix.id }} \
+            --vocab-size ${{ matrix.vocab_size }}
 
       - name: Audit tokenized train, validation, and test splits
         shell: bash
         run: |
           python -m experiments.small_lm.audit_data \
             data/processed/babylm \
-            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
-            --output runs/\${{ matrix.id }}/dataset-audit.json
+            --tokenizer artifacts/${{ matrix.id }}/tokenizer.json \
+            --output runs/${{ matrix.id }}/dataset-audit.json
 
       - name: Pretrain the variant with a matched token budget
         shell: bash
@@ -181,13 +181,13 @@ jobs:
           python -m experiments.small_lm.train \
             --train data/processed/babylm/train.jsonl \
             --validation data/processed/babylm/validation.jsonl \
-            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
-            --output-dir runs/\${{ matrix.id }}/pretrain \
-            --sequence-length \${{ matrix.context }} \
-            --batch-size \${{ matrix.batch_size }} \
-            --layers \${{ matrix.layers }} \
-            --heads \${{ matrix.heads }} \
-            --width \${{ matrix.width }} \
+            --tokenizer artifacts/${{ matrix.id }}/tokenizer.json \
+            --output-dir runs/${{ matrix.id }}/pretrain \
+            --sequence-length ${{ matrix.context }} \
+            --batch-size ${{ matrix.batch_size }} \
+            --layers ${{ matrix.layers }} \
+            --heads ${{ matrix.heads }} \
+            --width ${{ matrix.width }} \
             --max-steps 1500 \
             --eval-interval 250 \
             --eval-batches 20 \
@@ -200,11 +200,11 @@ jobs:
           python -m experiments.small_lm.train_chat \
             --train data/processed/oasst1/train.jsonl \
             --validation data/processed/oasst1/validation.jsonl \
-            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
-            --init-checkpoint runs/\${{ matrix.id }}/pretrain/model.pt \
-            --output-dir runs/\${{ matrix.id }}/chat \
-            --sequence-length \${{ matrix.context }} \
-            --batch-size \${{ matrix.batch_size }} \
+            --tokenizer artifacts/${{ matrix.id }}/tokenizer.json \
+            --init-checkpoint runs/${{ matrix.id }}/pretrain/model.pt \
+            --output-dir runs/${{ matrix.id }}/chat \
+            --sequence-length ${{ matrix.context }} \
+            --batch-size ${{ matrix.batch_size }} \
             --max-steps 1500 \
             --eval-interval 250 \
             --eval-batches 20 \
@@ -216,9 +216,9 @@ jobs:
         run: |
           python -m experiments.small_lm.evaluate \
             --prompts EVALUATION_PROMPTS.md \
-            --checkpoint runs/\${{ matrix.id }}/chat/model.pt \
-            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
-            --output runs/\${{ matrix.id }}/chat/development-evaluation.json \
+            --checkpoint runs/${{ matrix.id }}/chat/model.pt \
+            --tokenizer artifacts/${{ matrix.id }}/tokenizer.json \
+            --output runs/${{ matrix.id }}/chat/development-evaluation.json \
             --seed 17 \
             --min-new-tokens 12 \
             --chat-format
@@ -228,9 +228,9 @@ jobs:
         run: |
           python -m experiments.small_lm.evaluate \
             --prompts CAPACITY_EVALUATION_PROMPTS.md \
-            --checkpoint runs/\${{ matrix.id }}/chat/model.pt \
-            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
-            --output runs/\${{ matrix.id }}/chat/capacity-evaluation.json \
+            --checkpoint runs/${{ matrix.id }}/chat/model.pt \
+            --tokenizer artifacts/${{ matrix.id }}/tokenizer.json \
+            --output runs/${{ matrix.id }}/chat/capacity-evaluation.json \
             --seed 17 \
             --min-new-tokens 12 \
             --chat-format
@@ -239,27 +239,27 @@ jobs:
         shell: bash
         run: |
           python -m experiments.small_lm.evaluate_test \
-            --checkpoint runs/\${{ matrix.id }}/chat/model.pt \
-            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --checkpoint runs/${{ matrix.id }}/chat/model.pt \
+            --tokenizer artifacts/${{ matrix.id }}/tokenizer.json \
             --test data/processed/oasst1/test.jsonl \
-            --output runs/\${{ matrix.id }}/chat/heldout-test-metrics.json \
-            --batch-size \${{ matrix.batch_size }} \
+            --output runs/${{ matrix.id }}/chat/heldout-test-metrics.json \
+            --batch-size ${{ matrix.batch_size }} \
             --threads 2
 
       - name: Upload complete experiment records and checkpoints
         uses: actions/upload-artifact@v4
         with:
-          name: TinAI-Capacity-\${{ matrix.id }}
+          name: TinAI-Capacity-${{ matrix.id }}
           path: |
-            runs/\${{ matrix.id }}/dataset-audit.json
-            runs/\${{ matrix.id }}/pretrain/model.pt
-            runs/\${{ matrix.id }}/pretrain/metrics.json
-            runs/\${{ matrix.id }}/chat/model.pt
-            runs/\${{ matrix.id }}/chat/metrics.json
-            runs/\${{ matrix.id }}/chat/development-evaluation.json
-            runs/\${{ matrix.id }}/chat/capacity-evaluation.json
-            runs/\${{ matrix.id }}/chat/heldout-test-metrics.json
-            artifacts/\${{ matrix.id }}/tokenizer.json
-            artifacts/\${{ matrix.id }}/tokenizer_config.json
+            runs/${{ matrix.id }}/dataset-audit.json
+            runs/${{ matrix.id }}/pretrain/model.pt
+            runs/${{ matrix.id }}/pretrain/metrics.json
+            runs/${{ matrix.id }}/chat/model.pt
+            runs/${{ matrix.id }}/chat/metrics.json
+            runs/${{ matrix.id }}/chat/development-evaluation.json
+            runs/${{ matrix.id }}/chat/capacity-evaluation.json
+            runs/${{ matrix.id }}/chat/heldout-test-metrics.json
+            artifacts/${{ matrix.id }}/tokenizer.json
+            artifacts/${{ matrix.id }}/tokenizer_config.json
           if-no-files-found: error
           retention-days: 30
