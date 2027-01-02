@@ -96,6 +96,9 @@ def _conversation_path(
                 return None
 
     path.reverse()
+    tree_id = assistant.get("message_tree_id")
+    if any(item.get("message_tree_id") != tree_id for item in path):
+        return None
     # A training sample must begin with a user turn and end with an assistant turn.
     if not path or path[0].get("role") != "prompter" or path[-1].get("role") != "assistant":
         return None
@@ -162,6 +165,10 @@ def prepare_oasst(
             "source": "oasst1",
             "tree_id": tree_id,
             "text": rendered,
+            "messages": [
+                {"role": ROLE_MAP[str(item["role"])], "text": _clean_text(item.get("text"))}
+                for item in path
+            ],
             "message_count": len(path),
         })
         counters[f"{split}_examples"] += 1
