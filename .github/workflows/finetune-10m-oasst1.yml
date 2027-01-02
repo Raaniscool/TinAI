@@ -65,6 +65,7 @@ jobs:
       - name: Verify all fine-tuning inputs
         run: |
           python - <<'PY'
+          import hashlib
           import json
           from pathlib import Path
           from tokenizers import Tokenizer
@@ -93,6 +94,8 @@ jobs:
           metadata = json.loads((tokenizer_dir / "tokenizer_config.json").read_text())
           checkpoint = torch.load(stage / "model.pt", map_location="cpu", weights_only=True)
           pretrain_metrics = json.loads((stage / "metrics.json").read_text())
+          tokenizer_sha256 = hashlib.sha256((tokenizer_dir / "tokenizer.json").read_bytes()).hexdigest()
+          model_config = checkpoint["model_config"]
 
           assert manifest["cross_split_tree_leaks"] == 0
           assert manifest["split_examples"] == {
@@ -100,9 +103,17 @@ jobs:
           }
           assert tokenizer.get_vocab_size() == 8192
           assert metadata["vocab_size"] == 8192
-          assert checkpoint["model_config"]["vocab_size"] == 8192
-          assert checkpoint["model_config"]["block_size"] == 512
+          assert all(token in metadata["special_tokens"] for token in ("[PAD]", "[UNK]", "[BOS]", "[EOS]"))
+          assert model_config["vocab_size"] == 8192
+          assert model_config["block_size"] == 512
+          assert model_config["n_layer"] == 10
+          assert model_config["n_head"] == 8
+          assert model_config["n_embd"] == 256
           assert checkpoint["training_stage"] == "causal_pretraining"
+          assert checkpoint["training_state"]["completed_steps"] == 15_000
+          assert "optimizer_state_dict" in checkpoint
+          assert checkpoint["tokenizer_sha256"] == tokenizer_sha256
+          assert pretrain_metrics["tokenizer_sha256"] == tokenizer_sha256
           assert pretrain_metrics["parameters"] == 10_126_336
           assert pretrain_metrics["steps_completed_total"] == 15_000
 
@@ -221,6 +232,9 @@ jobs:
           assert metrics["parameters"] == 10_126_336
           assert metrics["model_config"]["vocab_size"] == 8192
           assert metrics["model_config"]["block_size"] == 512
+          assert metrics["model_config"]["n_layer"] == 10
+          assert metrics["model_config"]["n_head"] == 8
+          assert metrics["model_config"]["n_embd"] == 256
           assert metrics["max_steps"] == 3000
           assert prompts["count"] == 30
           assert dialogues["dialogue_count"] == 12
