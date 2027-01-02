@@ -1,0 +1,134 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from experiments.small_lm.data import (
+    Document,
+    load_documents,
+    prepare_dataset,
+    split_documents,
+)
+from experiments.small_lm.train import DocumentBlockDataset
+from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count, torch
+
+
+class FakeEncoding:
+    def __init__(self, ids):
+        self.ids = ids
+
+
+class FakeTokenizer:
+    def encode(self, text):
+        # Deterministic test-only mapping, not a production tokenizer.
+        return FakeEncoding([10 + (ord(char) % 20) for char in text.split()[:8]])
+
+
+class DataPreparationTests(unittest.TestCase):
+    def test_line_mode_creates_independent_documents_and_deduplicates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "first.txt"
+            second = Path(folder) / "second.txt"
+            first.write_text("Alpha sentence.\nBeta sentence.\n", encoding="utf-8")
+            second.write_text("Alpha sentence.\nGamma sentence.\n", encoding="utf-8")
+            documents, stats = load_documents([first, second], mode="line")
+            self.assertEqual(len(documents), 3)
+            self.assertEqual(stats["exact_duplicates_removed"], 1)
+            self.assertEqual({item.text for item in documents}, {
+                "Alpha sentence.", "Beta sentence.", "Gamma sentence."
+            })
+
+    def test_gutenberg_wrappers_are_removed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.txt"
+            path.write_text(
+                "*** START OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\n"
+                "A real sentence is kept.\n"
+                "*** END OF THE PROJECT GUTENBERG EBOOK SAMPLE ***",
+                encoding="utf-8",
+            )
+            docs, _ = load_documents([path], mode="line")
+            self.assertEqual([item.text for item in docs], ["A real sentence is kept."])
+
+    def test_split_is_deterministic_and_has_no_document_overlap(self):
+        docs = [
+            Document(f"id-{i}", "source.txt", f"Document number {i} contains enough text.")
+            for i in range(100)
+        ]
+        first = split_documents(docs, seed=21)
+        second = split_documents(docs, seed=21)
+        self.assertEqual(
+            {name: [doc.document_id for doc in items] for name, items in first.items()},
+            {name: [doc.document_id for doc in items] for name, items in second.items()},
+        )
+        sets = [{doc.document_id for doc in items} for items in first.values()]
+        self.assertFalse(sets[0] & sets[1])
+        self.assertFalse(sets[0] & sets[2])
+        self.assertFalse(sets[1] & sets[2])
+        self.assertEqual(sum(map(len, first.values())), len(docs))
+
+    def test_prepare_dataset_writes_manifest_and_all_splits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            output = Path(folder) / "processed"
+            source.write_text("\n".join(
+                f"Line {i} contains a distinct sample sentence." for i in range(90)
+            ), encoding="utf-8")
+            manifest = prepare_dataset([source], output, mode="line")
+            self.assertEqual(manifest["split_documents"]["train"] +
+                             manifest["split_documents"]["validation"] +
+                             manifest["split_documents"]["test"], 90)
+            self.assertTrue((output / "train.jsonl").exists())
+            self.assertTrue((output / "validation.jsonl").exists())
+            self.assertTrue((output / "test.jsonl").exists())
+            saved = json.loads((output / "dataset_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["format_version"], 1)
+
+
+@unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
+class ModelAndDatasetTests(unittest.TestCase):
+    def test_model_parameter_count_and_output_shape(self):
+        torch.manual_seed(3)
+        config = ModelConfig(vocab_size=300, block_size=16, n_layer=2, n_head=4, n_embd=32)
+        model = TinyGPT(config)
+        output = model(torch.tensor([[1, 2, 3, 4]], dtype=torch.long))
+        self.assertEqual(tuple(output.shape), (1, 4, 300))
+        self.assertLess(parameter_count(model), 100_000)
+
+    def test_future_tokens_do_not_change_previous_logits(self):
+        torch.manual_seed(4)
+        config = ModelConfig(
+            vocab_size=300, block_size=16, n_layer=2, n_head=4, n_embd=32, dropout=0.0
+        )
+        model = TinyGPT(config).eval()
+        first = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+        changed_future = torch.tensor([[1, 2, 99, 88]], dtype=torch.long)
+        with torch.inference_mode():
+            logits_a = model(first)
+            logits_b = model(changed_future)
+        self.assertTrue(torch.allclose(logits_a[:, :2], logits_b[:, :2], atol=1e-6))
+
+    def test_dataset_blocks_never_join_two_documents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "train.jsonl"
+            records = [
+                {"document_id": "a", "source": "a.txt", "text": "first"},
+                {"document_id": "b", "source": "b.txt", "text": "second"},
+            ]
+            path.write_text(
+                "".join(json.dumps(record) + "\n" for record in records),
+                encoding="utf-8",
+            )
+            dataset = DocumentBlockDataset(
+                path, FakeTokenizer(), sequence_length=8,
+                bos_token_id=1, eos_token_id=2, pad_token_id=0,
+            )
+            self.assertEqual(len(dataset), 2)
+            _, target_a = dataset[0]
+            _, target_b = dataset[1]
+            self.assertEqual(int(target_a[2]), 2)
+            self.assertEqual(int(target_b[2]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
