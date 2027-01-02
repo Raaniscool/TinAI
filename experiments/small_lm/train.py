@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from array import array
+import hashlib
 import json
 import math
 import random
@@ -123,6 +124,14 @@ class DocumentBlockDataset(Dataset):
             targets.extend([self.pad_token_id] * missing)
         return torch.tensor(inputs, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
 
+def _sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _memory_megabytes() -> float | None:
     try:
         import psutil
@@ -186,8 +195,6 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
             "max_steps, batch_size, threads, eval_interval, and eval_batches must be positive"
         )
 
-    random.seed(args.seed)
-    torch.manual_seed(args.seed)
     torch.set_num_threads(args.threads)
     device = torch.device("cpu")
 
@@ -195,6 +202,11 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
     tokenizer = Tokenizer.from_file(str(tokenizer_path))
     tokenizer_config_path = tokenizer_path.with_name("tokenizer_config.json")
     tokenizer_metadata = json.loads(tokenizer_config_path.read_text(encoding="utf-8"))
+    tokenizer_sha256 = _sha256_file(tokenizer_path)
+    dataset_hashes = {
+        "train_sha256": _sha256_file(args.train),
+        "validation_sha256": _sha256_file(args.validation),
+    }
     special = tokenizer_metadata["special_tokens"]
     pad_id = int(special["[PAD]"])
     bos_id = int(special["[BOS]"])
@@ -242,7 +254,18 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
     )
     prior_steps = int(prior_training_state.get("completed_steps", 0))
     prior_tokens = int(prior_training_state.get("tokens_seen_total", 0))
-    loader_generator = torch.Generator().manual_seed(args.seed)
+    previous_tokenizer_hash = initial_checkpoint.get("tokenizer_sha256") if initial_checkpoint else None
+    if previous_tokenizer_hash and previous_tokenizer_hash != tokenizer_sha256:
+        raise ValueError("Initial checkpoint was trained with a different tokenizer file")
+    previous_dataset_hashes = initial_checkpoint.get("dataset_hashes", {}) if initial_checkpoint else {}
+    for key, current_hash in dataset_hashes.items():
+        previous_hash = previous_dataset_hashes.get(key)
+        if previous_hash and previous_hash != current_hash:
+            raise ValueError(f"Initial checkpoint dataset mismatch for {key}")
+    run_seed = args.seed + prior_steps
+    random.seed(run_seed)
+    torch.manual_seed(run_seed)
+    loader_generator = torch.Generator().manual_seed(run_seed)
     loader = DataLoader(
         train_data,
         batch_size=args.batch_size,
@@ -315,6 +338,9 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "parameters": count,
         "model_config": config.to_dict(),
         "initialized_from_checkpoint": bool(args.init_checkpoint),
+        "loader_seed": run_seed,
+        "tokenizer_sha256": tokenizer_sha256,
+        "dataset_hashes": dataset_hashes,
         "steps_completed_before_run": prior_steps,
         "steps_completed_total": prior_steps + args.max_steps,
         "tokens_seen_before_run": prior_tokens,
@@ -362,6 +388,8 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
             "seed": args.seed,
         },
         "training_stage": "causal_pretraining",
+        "tokenizer_sha256": tokenizer_sha256,
+        "dataset_hashes": dataset_hashes,
         "tokenizer_path": tokenizer_path.name,
         "special_tokens": special,
     }
