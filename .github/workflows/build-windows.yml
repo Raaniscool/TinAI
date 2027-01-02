@@ -5,8 +5,20 @@ on:
     branches: [main]
     paths-ignore:
       - ".github/workflows/build-windows.yml"
+      - ".github/workflows/small-lm-smoke.yml"
+      - "experiments/**"
+      - "test_small_lm.py"
+      - "SMALL_LANGUAGE_MODEL_RESEARCH.md"
+      - ".gitignore"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - ".github/workflows/build-windows.yml"
+      - ".github/workflows/small-lm-smoke.yml"
+      - "experiments/**"
+      - "test_small_lm.py"
+      - "SMALL_LANGUAGE_MODEL_RESEARCH.md"
+      - ".gitignore"
   workflow_dispatch:
 
 permissions:
