@@ -61,6 +61,16 @@ class DataPreparationTests(unittest.TestCase):
                 ],
             )
 
+    def test_minimum_one_character_keeps_single_letter_utterances(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "speech.txt"
+            path.write_text("I\\na\\nNo\\n", encoding="utf-8")
+            documents, stats = load_documents(
+                [path], mode="line", min_characters=1
+            )
+            self.assertEqual([item.text for item in documents], ["I", "a", "No"])
+            self.assertEqual(stats["short_documents_removed"], 0)
+
     def test_split_is_deterministic_and_has_no_document_overlap(self):
         docs = [
             Document(f"id-{i}", "source.txt", f"Document number {i} contains enough text.")
