@@ -27,6 +27,8 @@ from experiments.small_lm.model import ModelConfig, TinyGPT
 
 
 def load_model(checkpoint_path: str | Path, tokenizer_path: str | Path):
+    checkpoint_path = Path(checkpoint_path)
+    tokenizer_path = Path(tokenizer_path)
     if torch is None:
         raise ModuleNotFoundError("PyTorch is required for generation.") from _TORCH_IMPORT_ERROR
     if Tokenizer is None:
