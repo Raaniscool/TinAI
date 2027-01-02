@@ -13,7 +13,16 @@ from experiments.small_lm.generate import generate_text, load_model
 def read_numbered_prompts(path: str | Path) -> list[dict[str, object]]:
     prompts = []
     pattern = re.compile(r"^\s*(\d+)\.\s+(.+?)\s*$")
+    in_prompt_section = False
     for line in Path(path).read_text(encoding="utf-8").splitlines():
+        heading = line.strip()
+        if heading == "## 1. Casual conversation":
+            in_prompt_section = True
+            continue
+        if heading == "## Architecture-specific checks":
+            break
+        if not in_prompt_section:
+            continue
         match = pattern.match(line)
         if match:
             prompts.append({"number": int(match.group(1)), "prompt": match.group(2)})
