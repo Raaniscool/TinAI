@@ -9,6 +9,7 @@ from experiments.small_lm.data import (
     prepare_dataset,
     split_documents,
 )
+from experiments.small_lm.audit_data import audit_dataset
 from experiments.small_lm.train import DocumentBlockDataset
 from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count, torch
 from experiments.small_lm.evaluate import read_numbered_prompts
@@ -127,6 +128,68 @@ class DataPreparationTests(unittest.TestCase):
             saved = json.loads((output / "dataset_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["format_version"], 1)
             self.assertEqual(saved["split_strategy"], "document")
+
+
+@unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
+class DatasetAuditTests(unittest.TestCase):
+    def _write_split(self, root, name, records):
+        path = root / f"{name}.jsonl"
+        path.write_text(
+            "".join(json.dumps(record) + "\\n" for record in records),
+            encoding="utf-8",
+        )
+
+    def test_source_holdout_audit_passes_without_printing_raw_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split, source in (
+                ("train", "books.txt"),
+                ("validation", "spoken.txt"),
+                ("test", "wiki.txt"),
+            ):
+                self._write_split(root, split, [{
+                    "document_id": split,
+                    "source": source,
+                    "text": f"Unique text for the {split} dataset.",
+                }])
+            (root / "dataset_manifest.json").write_text(
+                json.dumps({"split_strategy": "source"}), encoding="utf-8"
+            )
+            report = audit_dataset(root)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["source_overlap"], [])
+            self.assertEqual(report["duplicate_normalized_text_records"], 0)
+            self.assertEqual(report["splits"]["train"]["documents"], 1)
+
+    def test_audit_detects_cross_split_duplicates_and_source_leakage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repeated = "This exact document appears in multiple splits."
+            self._write_split(root, "train", [{
+                "document_id": "shared-id",
+                "source": "same-source.txt",
+                "text": repeated,
+            }])
+            self._write_split(root, "validation", [{
+                "document_id": "shared-id",
+                "source": "same-source.txt",
+                "text": repeated,
+            }])
+            self._write_split(root, "test", [{
+                "document_id": "test-id",
+                "source": "test-source.txt",
+                "text": "A separate held out record.",
+            }])
+            (root / "dataset_manifest.json").write_text(
+                json.dumps({"split_strategy": "source"}), encoding="utf-8"
+            )
+            report = audit_dataset(root)
+            self.assertEqual(report["status"], "warnings")
+            self.assertEqual(report["duplicate_document_ids"], 1)
+            self.assertEqual(report["duplicate_normalized_text_records"], 1)
+            self.assertEqual(report["cross_split_duplicate_text_records"], 1)
+            self.assertEqual(report["source_overlap"], ["same-source.txt"])
+            self.assertGreaterEqual(len(report["issues"]), 3)
 
 
 @unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
