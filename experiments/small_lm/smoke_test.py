@@ -63,7 +63,7 @@ def run_smoke_test() -> dict[str, object]:
         )
         metrics = train_model(args)
         model, tokenizer, special = load_model(
-            run_dir / "model.pt", tokenizer_dir / "tokenizer.json"
+            str(run_dir / "model.pt"), str(tokenizer_dir / "tokenizer.json")
         )
         generated = generate_text(
             model, tokenizer, special, "A small bird",
