@@ -1,4 +1,4 @@
-"""Save exact generations for TinAI's existing prompt set; no automatic grading."""
+"""Save deterministic, paired generations for TinAI's prompt set."""
 from __future__ import annotations
 
 import argparse
@@ -27,6 +27,9 @@ def read_numbered_prompts(path: str | Path) -> list[dict[str, object]]:
         match = pattern.match(line)
         if match:
             prompts.append({"number": int(match.group(1)), "prompt": match.group(2)})
+    numbers = [int(item["number"]) for item in prompts]
+    if len(numbers) != len(set(numbers)):
+        raise ValueError(f"Duplicate prompt numbers in {path}")
     return prompts
 
 
@@ -44,50 +47,60 @@ def evaluate(
 ) -> dict[str, object]:
     import torch
 
-    torch.manual_seed(seed)
     model, tokenizer, special = load_model(checkpoint_path, tokenizer_path)
     prompts = read_numbered_prompts(prompts_path)
     if not prompts:
         raise ValueError(f"No numbered prompts found in {prompts_path}")
     results = []
     for item in prompts:
+        prompt_number = int(item["number"])
+        prompt_seed = (seed + prompt_number * 1_000_003) % (2**63 - 1)
         started = time.perf_counter()
         prompt_text = str(item["prompt"])
         if chat_format:
             prompt_text = f"<|user|>\n{prompt_text}\n<|assistant|>\n"
+
+        # Reset the RNG for each prompt and each decoding mode. This makes
+        # generations reproducible and prevents one response consuming another's RNG.
+        torch.manual_seed(prompt_seed)
         response = generate_text(
             model, tokenizer, special, prompt_text,
             max_new_tokens, temperature, top_k,
         )
+        torch.manual_seed(prompt_seed)
         constrained_response = generate_text(
             model, tokenizer, special, prompt_text,
             max_new_tokens, temperature, top_k, min_new_tokens,
         )
         elapsed = time.perf_counter() - started
         results.append({
-            "number": item["number"],
-            "prompt": item["prompt"],
+            "number": prompt_number,
+            "prompt": prompt_text if not chat_format else str(item["prompt"]),
+            "generation_seed": prompt_seed,
             "response": response,
             "response_words": len(response.split()),
             "response_min_new_tokens": constrained_response,
             "response_min_new_tokens_words": len(constrained_response.split()),
+            "elapsed_seconds": round(elapsed, 6),
             "human_scores": None,
             "factuality": "not_checked",
-            "note": "The constrained variant suppresses EOS for the configured initial token count; it is diagnostic, not a quality improvement.",
+            "note": "The minimum-length output is diagnostic only; it suppresses EOS for the configured initial token count.",
         })
         print(
-            f'{item["number"]:02d}. {item["prompt"]}\n'
+            f'{prompt_number:02d}. {item["prompt"]}\n'
             f'    unconstrained: {response}\n'
             f'    min-{min_new_tokens}-tokens: {constrained_response}',
             flush=True,
         )
 
     report = {
-        "format_version": 1,
+        "format_version": 2,
         "checkpoint": str(checkpoint_path),
         "tokenizer": str(tokenizer_path),
         "prompt_source": str(prompts_path),
         "seed": seed,
+        "seed_policy": "seed + prompt_number * 1000003; reset before both decoding modes",
+        "model_config": model.config.to_dict(),
         "sampling": {
             "max_new_tokens": max_new_tokens,
             "temperature": temperature,
