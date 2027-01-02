@@ -6,6 +6,9 @@ on:
       - research/small-language-generation-2027-01
     paths:
       - ".github/workflows/babylm-real-corpus.yml"
+      - "experiments/small_lm/generate.py"
+      - "experiments/small_lm/smoke_test.py"
+      - "test_small_lm.py"
   workflow_dispatch:
 
 permissions:
@@ -95,6 +98,20 @@ jobs:
             --threads 2 \
             --seed 17
 
+      - name: Preserve trained checkpoint and audit reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-BabyLM-Training-Checkpoint
+          path: |
+            runs/babylm-source-audit.json
+            runs/babylm-sequential/dataset-audit.json
+            runs/babylm-sequential/metrics.json
+            runs/babylm-sequential/model.pt
+            artifacts/babylm/tokenizer.json
+            artifacts/babylm/tokenizer_config.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Evaluate the unchanged 30-prompt test set
         shell: bash
         run: |
@@ -104,17 +121,10 @@ jobs:
             --output runs/babylm-sequential/evaluation.json \
             --seed 17
 
-      - name: Upload model, tokenizer, and audit reports
+      - name: Upload the 30-prompt evaluation report
         uses: actions/upload-artifact@v4
         with:
-          name: TinAI-BabyLM-First-Real-Data-Run
-          path: |
-            runs/babylm-source-audit.json
-            runs/babylm-sequential/dataset-audit.json
-            runs/babylm-sequential/metrics.json
-            runs/babylm-sequential/evaluation.json
-            runs/babylm-sequential/model.pt
-            artifacts/babylm/tokenizer.json
-            artifacts/babylm/tokenizer_config.json
+          name: TinAI-BabyLM-30-Prompt-Evaluation
+          path: runs/babylm-sequential/evaluation.json
           if-no-files-found: error
           retention-days: 30
