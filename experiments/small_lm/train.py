@@ -200,6 +200,7 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
     torch.set_num_threads(args.threads)
     device = torch.device("cpu")
 
+    init_checkpoint_path = getattr(args, "init_checkpoint", None)
     tokenizer_path = Path(args.tokenizer)
     tokenizer = Tokenizer.from_file(str(tokenizer_path))
     tokenizer_config_path = tokenizer_path.with_name("tokenizer_config.json")
@@ -223,9 +224,9 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         args.limit_validation_documents,
     )
     initial_checkpoint = None
-    if args.init_checkpoint:
+    if init_checkpoint_path:
         initial_checkpoint = torch.load(
-            args.init_checkpoint, map_location="cpu", weights_only=True
+            init_checkpoint_path, map_location="cpu", weights_only=True
         )
         config = ModelConfig(**initial_checkpoint["model_config"])
         if config.vocab_size != tokenizer.get_vocab_size():
@@ -339,7 +340,7 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "seed": args.seed,
         "parameters": count,
         "model_config": config.to_dict(),
-        "initialized_from_checkpoint": bool(args.init_checkpoint),
+        "initialized_from_checkpoint": bool(init_checkpoint_path),
         "loader_seed": run_seed,
         "tokenizer_sha256": tokenizer_sha256,
         "dataset_hashes": dataset_hashes,
