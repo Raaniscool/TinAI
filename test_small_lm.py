@@ -213,6 +213,28 @@ class DatasetAuditTests(unittest.TestCase):
             self.assertEqual(report["source_overlap"], ["same-source.txt"])
             self.assertGreaterEqual(len(report["issues"]), 3)
 
+    def test_sequential_audit_checks_source_order_across_splits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split, indices in (
+                ("train", [0, 1, 2]),
+                ("validation", [6, 7]),
+                ("test", [9, 10]),
+            ):
+                self._write_split(root, split, [{
+                    "document_id": f"{split}-{index}",
+                    "source": "book.txt",
+                    "source_index": index,
+                    "text": f"Unique record from book number {index}.",
+                } for index in indices])
+            (root / "dataset_manifest.json").write_text(
+                json.dumps({"split_strategy": "sequential"}), encoding="utf-8"
+            )
+            report = audit_dataset(root)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["source_index_ranges"]["train"]["book.txt"]["maximum"], 2)
+            self.assertEqual(report["source_index_ranges"]["validation"]["book.txt"]["minimum"], 6)
+
 
 @unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
 class ModelAndDatasetTests(unittest.TestCase):
