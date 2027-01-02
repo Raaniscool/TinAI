@@ -13,7 +13,6 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Iterable
 
 ROLE_MAP = {"prompter": "user", "assistant": "assistant"}
 MARKER_RE = re.compile(r"<\\|")
@@ -131,10 +130,10 @@ def _render(path: list[dict[str, object]]) -> str:
 def prepare_oasst(
     input_path: str | Path,
     output_dir: str | Path,
-    max_context_messages: int = 7,
+    max_context_messages: int = 8,
 ) -> dict[str, object]:
-    if max_context_messages < 2 or max_context_messages % 2 != 1:
-        raise ValueError("max_context_messages must be an odd integer of at least 3")
+    if max_context_messages < 2 or max_context_messages % 2 != 0:
+        raise ValueError("max_context_messages must be an even integer of at least 2")
     messages = read_messages(input_path)
     splits: dict[str, list[dict[str, object]]] = {
         "train": [], "validation": [], "test": []
@@ -226,7 +225,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", help="OASST1 ready messages .jsonl or .jsonl.gz")
     parser.add_argument("--output", default="data/processed/oasst1")
-    parser.add_argument("--max-context-messages", type=int, default=7)
+    parser.add_argument("--max-context-messages", type=int, default=8)
     args = parser.parse_args()
     report = prepare_oasst(args.input, args.output, args.max_context_messages)
     print(json.dumps(report, indent=2))
