@@ -1,0 +1,70 @@
+name: Prepare TinAI 100M-word FineWeb-Edu corpus
+
+on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - ".github/workflows/prepare-fineweb-corpus.yml"
+      - "experiments/small_lm/prepare_fineweb_edu.py"
+  workflow_dispatch:
+    inputs:
+      target_words:
+        description: Approximate total whitespace-word target
+        required: true
+        default: "100000000"
+        type: string
+      minimum_score:
+        description: Minimum FineWeb-Edu quality score
+        required: true
+        default: "3.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install corpus preparation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "datasets>=3.3,<5"
+
+      - name: Stream and prepare FineWeb-Edu
+        env:
+          TARGET_WORDS: ${{ github.event.inputs.target_words || '100000000' }}
+          MINIMUM_SCORE: ${{ github.event.inputs.minimum_score || '3.0' }}
+        run: |
+          python -m experiments.small_lm.prepare_fineweb_edu \
+            --output data/processed/fineweb-edu \
+            --target-words "$TARGET_WORDS" \
+            --min-score "$MINIMUM_SCORE"
+
+      - name: Audit prepared corpus
+        run: |
+          python -m experiments.small_lm.audit_data data/processed/fineweb-edu \
+            --output data/processed/fineweb-edu/audit.json
+
+      - name: Upload prepared corpus and audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Corpus
+          path: |
+            data/processed/fineweb-edu/train.jsonl
+            data/processed/fineweb-edu/validation.jsonl
+            data/processed/fineweb-edu/test.jsonl
+            data/processed/fineweb-edu/dataset_manifest.json
+            data/processed/fineweb-edu/audit.json
+          if-no-files-found: error
+          retention-days: 14

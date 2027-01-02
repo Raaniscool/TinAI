@@ -1,0 +1,272 @@
+name: TinAI 10M OASST1 Chat Fine-Tuning
+
+on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - "experiments/small_lm/10M_CHAT_FINETUNE.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tinai-10m-oasst-chat-finetune
+  cancel-in-progress: false
+
+jobs:
+  chat-finetune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download stage 1 pretrained 10M checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-10M-FineWeb-Pretrain-Stage1
+          path: stage1-artifacts
+          repository: ${{ github.repository }}
+          run-id: "53266499589"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download audited OASST1 conversation splits
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-OASST1-Prepared-Chat-Data
+          path: data/processed/oasst1
+          repository: ${{ github.repository }}
+          run-id: "53238758678"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download verified 8192-entry tokenizer
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Tokenizer-8192
+          path: artifacts/fineweb-edu-10m
+          repository: ${{ github.repository }}
+          run-id: "53264751541"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+
+      - name: Verify all fine-tuning inputs
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          from tokenizers import Tokenizer
+          import torch
+
+          stage = Path("stage1-artifacts")
+          data = Path("data/processed/oasst1")
+          tokenizer_dir = Path("artifacts/fineweb-edu-10m")
+          required = [
+              stage / "model.pt",
+              stage / "metrics.json",
+              stage / "pretrain-summary.json",
+              data / "train.jsonl",
+              data / "validation.jsonl",
+              data / "test.jsonl",
+              data / "dataset_manifest.json",
+              tokenizer_dir / "tokenizer.json",
+              tokenizer_dir / "tokenizer_config.json",
+          ]
+          missing = [str(p) for p in required if not p.is_file()]
+          if missing:
+              raise SystemExit(f"Missing fine-tuning inputs: {missing}")
+
+          manifest = json.loads((data / "dataset_manifest.json").read_text())
+          tokenizer = Tokenizer.from_file(str(tokenizer_dir / "tokenizer.json"))
+          metadata = json.loads((tokenizer_dir / "tokenizer_config.json").read_text())
+          checkpoint = torch.load(stage / "model.pt", map_location="cpu", weights_only=True)
+          pretrain_metrics = json.loads((stage / "metrics.json").read_text())
+          tokenizer_sha256 = hashlib.sha256((tokenizer_dir / "tokenizer.json").read_bytes()).hexdigest()
+          model_config = checkpoint["model_config"]
+
+          assert manifest["cross_split_tree_leaks"] == 0
+          assert manifest["split_examples"] == {
+              "train": 21720, "validation": 1337, "test": 1140
+          }
+          assert tokenizer.get_vocab_size() == 8192
+          assert metadata["vocab_size"] == 8192
+          assert all(token in metadata["special_tokens"] for token in ("[PAD]", "[UNK]", "[BOS]", "[EOS]"))
+          assert model_config["vocab_size"] == 8192
+          assert model_config["block_size"] == 512
+          assert model_config["n_layer"] == 10
+          assert model_config["n_head"] == 8
+          assert model_config["n_embd"] == 256
+          assert checkpoint["training_stage"] == "causal_pretraining"
+          assert checkpoint["training_state"]["completed_steps"] == 15_000
+          assert "optimizer_state_dict" in checkpoint
+          assert checkpoint["tokenizer_sha256"] == tokenizer_sha256
+          assert pretrain_metrics["tokenizer_sha256"] == tokenizer_sha256
+          assert pretrain_metrics["parameters"] == 10_126_336
+          assert pretrain_metrics["steps_completed_total"] == 15_000
+
+          print(json.dumps({
+              "oasst1_splits": manifest["split_examples"],
+              "cross_split_tree_leaks": manifest["cross_split_tree_leaks"],
+              "vocabulary_size": tokenizer.get_vocab_size(),
+              "pretraining_steps": pretrain_metrics["steps_completed_total"],
+              "pretraining_tokens": pretrain_metrics["tokens_seen_total"],
+              "model_parameters": pretrain_metrics["parameters"],
+              "context_length": checkpoint["model_config"]["block_size"],
+          }, indent=2))
+          PY
+
+      - name: Run chat and model regression tests
+        run: |
+          python -m unittest test_chat_train test_multiturn_evaluation test_small_lm -v
+
+      - name: Fine-tune on OASST1 training examples only
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p runs/fineweb-edu-10m-oasst-chat
+          /usr/bin/time -v python -m experiments.small_lm.train_chat \
+            --train data/processed/oasst1/train.jsonl \
+            --validation data/processed/oasst1/validation.jsonl \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --init-checkpoint stage1-artifacts/model.pt \
+            --output-dir runs/fineweb-edu-10m-oasst-chat \
+            --max-steps 3000 \
+            --batch-size 2 \
+            --sequence-length 512 \
+            --learning-rate 0.00005 \
+            --weight-decay 0.01 \
+            --threads 2 \
+            --seed 29 \
+            --eval-interval 100 \
+            --eval-batches 8 2>&1 | tee runs/fineweb-edu-10m-oasst-chat/training.log
+
+      - name: Evaluate the 30 fixed prompts in chat format
+        run: |
+          python -m experiments.small_lm.evaluate \
+            --checkpoint runs/fineweb-edu-10m-oasst-chat/model.pt \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --output runs/fineweb-edu-10m-oasst-chat/evaluation-30-prompts.json \
+            --chat-format \
+            --seed 29 \
+            --max-new-tokens 80 \
+            --min-new-tokens 12
+
+      - name: Evaluate the held-out 12-dialogue, 34-turn continuity set
+        run: |
+          python -m experiments.small_lm.evaluate_dialogues \
+            --dialogues MULTITURN_EVALUATION.json \
+            --checkpoint runs/fineweb-edu-10m-oasst-chat/model.pt \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --output runs/fineweb-edu-10m-oasst-chat/multiturn-evaluation.json \
+            --seed 29 \
+            --max-new-tokens 80 \
+            --min-new-tokens 12
+
+      - name: Score the untouched OASST1 test split once
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import torch
+
+          from experiments.small_lm.generate import load_model
+          from experiments.small_lm.train_chat import AssistantOnlyDataset, _evaluate
+
+          tokenizer_path = Path("artifacts/fineweb-edu-10m/tokenizer.json")
+          test_path = Path("data/processed/oasst1/test.jsonl")
+          checkpoint_path = Path("runs/fineweb-edu-10m-oasst-chat/model.pt")
+          model, tokenizer, special = load_model(checkpoint_path, tokenizer_path)
+          pad_id = int(special["[PAD]"])
+          dataset = AssistantOnlyDataset(
+              test_path, tokenizer, model.config.block_size,
+              int(special["[BOS]"]), int(special["[EOS]"]), pad_id
+          )
+          loss = _evaluate(
+              model, dataset, batch_size=2, max_batches=100_000
+          )
+          if loss is None:
+              raise SystemExit("Held-out OASST1 test split produced no supervised assistant tokens")
+          result = {
+              "evaluation_split": "oasst1_test",
+              "documents": dataset.documents,
+              "blocks": len(dataset),
+              "assistant_tokens": dataset.supervised_tokens,
+              "loss": loss,
+              "approximate_perplexity": torch.exp(torch.tensor(loss)).item(),
+              "training_or_tuning_use": False,
+              "warning": "This held-out score should not be used to tune hyperparameters or prompts.",
+          }
+          Path("runs/fineweb-edu-10m-oasst-chat/oasst1-test-metrics.json").write_text(
+              json.dumps(result, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2))
+          PY
+
+      - name: Verify model size and evaluation coverage
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import torch
+
+          root = Path("runs/fineweb-edu-10m-oasst-chat")
+          metrics = json.loads((root / "metrics.json").read_text())
+          prompts = json.loads((root / "evaluation-30-prompts.json").read_text())
+          dialogues = json.loads((root / "multiturn-evaluation.json").read_text())
+          test = json.loads((root / "oasst1-test-metrics.json").read_text())
+          checkpoint = torch.load(root / "model.pt", map_location="cpu", weights_only=True)
+
+          assert metrics["parameters"] == 10_126_336
+          assert metrics["model_config"]["vocab_size"] == 8192
+          assert metrics["model_config"]["block_size"] == 512
+          assert metrics["model_config"]["n_layer"] == 10
+          assert metrics["model_config"]["n_head"] == 8
+          assert metrics["model_config"]["n_embd"] == 256
+          assert metrics["max_steps"] == 3000
+          assert prompts["count"] == 30
+          assert dialogues["dialogue_count"] == 12
+          assert dialogues["turn_count"] == 34
+          assert test["evaluation_split"] == "oasst1_test"
+          assert checkpoint["training_stage"] == "supervised_chat_finetune"
+
+          print(json.dumps({
+              "parameters": metrics["parameters"],
+              "fine_tune_steps": metrics["max_steps"],
+              "assistant_tokens_seen": metrics["assistant_tokens_seen"],
+              "validation_loss": metrics["last_validation_loss"],
+              "oasst1_test_loss": test["loss"],
+              "test_assistant_tokens": test["assistant_tokens"],
+              "prompt_evaluation_count": prompts["count"],
+              "dialogue_evaluation_count": dialogues["dialogue_count"],
+              "dialogue_turn_count": dialogues["turn_count"],
+              "truncated_dialogue_turns": dialogues["turns_with_prompt_truncation"],
+              "human_quality_scores_assigned": False,
+          }, indent=2))
+          PY
+
+      - name: Upload chat checkpoint and evaluations
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-10M-OASST1-Chat-FineTune
+          path: |
+            runs/fineweb-edu-10m-oasst-chat/model.pt
+            runs/fineweb-edu-10m-oasst-chat/metrics.json
+            runs/fineweb-edu-10m-oasst-chat/evaluation-30-prompts.json
+            runs/fineweb-edu-10m-oasst-chat/multiturn-evaluation.json
+            runs/fineweb-edu-10m-oasst-chat/oasst1-test-metrics.json
+            runs/fineweb-edu-10m-oasst-chat/training.log
+          if-no-files-found: error
+          retention-days: 30

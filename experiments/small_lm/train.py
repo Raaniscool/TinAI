@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from array import array
+import hashlib
 import json
 import math
 import random
@@ -123,6 +124,14 @@ class DocumentBlockDataset(Dataset):
             targets.extend([self.pad_token_id] * missing)
         return torch.tensor(inputs, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
 
+def _sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def _memory_megabytes() -> float | None:
     try:
         import psutil
@@ -191,10 +200,16 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
     torch.set_num_threads(args.threads)
     device = torch.device("cpu")
 
+    init_checkpoint_path = getattr(args, "init_checkpoint", None)
     tokenizer_path = Path(args.tokenizer)
     tokenizer = Tokenizer.from_file(str(tokenizer_path))
     tokenizer_config_path = tokenizer_path.with_name("tokenizer_config.json")
     tokenizer_metadata = json.loads(tokenizer_config_path.read_text(encoding="utf-8"))
+    tokenizer_sha256 = _sha256_file(tokenizer_path)
+    dataset_hashes = {
+        "train_sha256": _sha256_file(args.train),
+        "validation_sha256": _sha256_file(args.validation),
+    }
     special = tokenizer_metadata["special_tokens"]
     pad_id = int(special["[PAD]"])
     bos_id = int(special["[BOS]"])
@@ -208,20 +223,52 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         args.validation, tokenizer, args.sequence_length, bos_id, eos_id, pad_id,
         args.limit_validation_documents,
     )
-    config = ModelConfig(
-        vocab_size=tokenizer.get_vocab_size(),
-        block_size=args.sequence_length,
-        n_layer=args.layers,
-        n_head=args.heads,
-        n_embd=args.width,
-        dropout=args.dropout,
-    )
-    model = TinyGPT(config).to(device)
+    initial_checkpoint = None
+    if init_checkpoint_path:
+        initial_checkpoint = torch.load(
+            init_checkpoint_path, map_location="cpu", weights_only=True
+        )
+        config = ModelConfig(**initial_checkpoint["model_config"])
+        if config.vocab_size != tokenizer.get_vocab_size():
+            raise ValueError("Initial checkpoint and tokenizer vocabulary sizes do not match")
+        if config.block_size != args.sequence_length:
+            raise ValueError("sequence_length must match the initial checkpoint block_size")
+        model = TinyGPT(config).to(device)
+        model.load_state_dict(initial_checkpoint["state_dict"])
+    else:
+        config = ModelConfig(
+            vocab_size=tokenizer.get_vocab_size(),
+            block_size=args.sequence_length,
+            n_layer=args.layers,
+            n_head=args.heads,
+            n_embd=args.width,
+            dropout=args.dropout,
+        )
+        model = TinyGPT(config).to(device)
     count = parameter_count(model)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay
     )
-    loader_generator = torch.Generator().manual_seed(args.seed)
+    if initial_checkpoint and "optimizer_state_dict" in initial_checkpoint:
+        optimizer.load_state_dict(initial_checkpoint["optimizer_state_dict"])
+    prior_training_state = (
+        initial_checkpoint.get("training_state", {})
+        if initial_checkpoint else {}
+    )
+    prior_steps = int(prior_training_state.get("completed_steps", 0))
+    prior_tokens = int(prior_training_state.get("tokens_seen_total", 0))
+    previous_tokenizer_hash = initial_checkpoint.get("tokenizer_sha256") if initial_checkpoint else None
+    if previous_tokenizer_hash and previous_tokenizer_hash != tokenizer_sha256:
+        raise ValueError("Initial checkpoint was trained with a different tokenizer file")
+    previous_dataset_hashes = initial_checkpoint.get("dataset_hashes", {}) if initial_checkpoint else {}
+    for key, current_hash in dataset_hashes.items():
+        previous_hash = previous_dataset_hashes.get(key)
+        if previous_hash and previous_hash != current_hash:
+            raise ValueError(f"Initial checkpoint dataset mismatch for {key}")
+    run_seed = args.seed + prior_steps
+    random.seed(run_seed)
+    torch.manual_seed(run_seed)
+    loader_generator = torch.Generator().manual_seed(run_seed)
     loader = DataLoader(
         train_data,
         batch_size=args.batch_size,
@@ -293,6 +340,14 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "seed": args.seed,
         "parameters": count,
         "model_config": config.to_dict(),
+        "initialized_from_checkpoint": bool(init_checkpoint_path),
+        "loader_seed": run_seed,
+        "tokenizer_sha256": tokenizer_sha256,
+        "dataset_hashes": dataset_hashes,
+        "steps_completed_before_run": prior_steps,
+        "steps_completed_total": prior_steps + args.max_steps,
+        "tokens_seen_before_run": prior_tokens,
+        "tokens_seen_total": prior_tokens + tokens_seen,
         "train_blocks": len(train_data),
         "validation_blocks": len(validation_data),
         "train_target_tokens": train_data.valid_target_tokens,
@@ -329,6 +384,15 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "format_version": 1,
         "model_config": config.to_dict(),
         "state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "training_state": {
+            "completed_steps": prior_steps + args.max_steps,
+            "tokens_seen_total": prior_tokens + tokens_seen,
+            "seed": args.seed,
+        },
+        "training_stage": "causal_pretraining",
+        "tokenizer_sha256": tokenizer_sha256,
+        "dataset_hashes": dataset_hashes,
         "tokenizer_path": tokenizer_path.name,
         "special_tokens": special,
     }
@@ -344,6 +408,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--train", default="data/processed/train.jsonl")
     parser.add_argument("--validation", default="data/processed/validation.jsonl")
     parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
+    parser.add_argument("--init-checkpoint", help="Optional pretrained checkpoint to continue from")
     parser.add_argument("--output-dir", default="runs/first")
     parser.add_argument("--max-steps", type=int, default=1000)
     parser.add_argument("--batch-size", type=int, default=8)

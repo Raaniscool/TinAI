@@ -1,0 +1,109 @@
+name: Train TinAI FineWeb-Edu tokenizer
+
+on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - ".github/workflows/train-fineweb-tokenizer.yml"
+      - "experiments/small_lm/train_tokenizer.py"
+  workflow_dispatch:
+    inputs:
+      corpus_run_id:
+        description: Successful corpus preparation workflow run ID
+        required: true
+        default: "53252215303"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  tokenizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download audited FineWeb-Edu corpus
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Corpus
+          path: data/processed/fineweb-edu
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.inputs.corpus_run_id || '53252215303' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify corpus files are present
+        run: |
+          test -s data/processed/fineweb-edu/train.jsonl
+          test -s data/processed/fineweb-edu/validation.jsonl
+          test -s data/processed/fineweb-edu/test.jsonl
+          test -s data/processed/fineweb-edu/dataset_manifest.json
+          test -s data/processed/fineweb-edu/audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("data/processed/fineweb-edu")
+          manifest = json.loads((root / "dataset_manifest.json").read_text(encoding="utf-8"))
+          audit = json.loads((root / "audit.json").read_text(encoding="utf-8"))
+          assert manifest["accepted_words_approximate"] >= 100_000_000
+          assert audit["status"] == "passed", audit.get("issues")
+          assert audit["cross_split_duplicate_text_records"] == 0
+          print("Verified corpus:", manifest["accepted_words_approximate"], "words")
+          print("Verified cross-split duplicate count:", audit["cross_split_duplicate_text_records"])
+          PY
+
+      - name: Install tokenizer dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "tokenizers>=0.19,<1.0"
+
+      - name: Train byte-level BPE tokenizer on training split only
+        run: |
+          python -m experiments.small_lm.train_tokenizer \
+            --training-jsonl data/processed/fineweb-edu/train.jsonl \
+            --output-dir artifacts/fineweb-edu-10m \
+            --vocab-size 8192 \
+            --min-frequency 2
+
+      - name: Verify exact tokenizer vocabulary size
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from tokenizers import Tokenizer
+
+          root = Path("artifacts/fineweb-edu-10m")
+          config = json.loads((root / "tokenizer_config.json").read_text(encoding="utf-8"))
+          tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
+          actual = tokenizer.get_vocab_size()
+          print(json.dumps({
+              "actual_vocabulary_size": actual,
+              "requested_vocabulary_size": config["requested_vocab_size"],
+              "trained_documents": config["trained_documents"],
+          }, indent=2))
+          if actual != 8192 or config["vocab_size"] != 8192:
+              raise SystemExit(
+                  f"Expected exactly 8192 vocabulary entries, got {actual}. "
+                  "Do not use this tokenizer for the 10,126,336-parameter configuration."
+              )
+          PY
+
+      - name: Upload verified tokenizer
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Tokenizer-8192
+          path: |
+            artifacts/fineweb-edu-10m/tokenizer.json
+            artifacts/fineweb-edu-10m/tokenizer_config.json
+          if-no-files-found: error
+          retention-days: 30

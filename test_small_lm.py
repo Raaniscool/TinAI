@@ -1,3 +1,5 @@
+import argparse
+import argparse
 import json
 import tempfile
 import unittest
@@ -10,9 +12,20 @@ from experiments.small_lm.data import (
     split_documents,
 )
 from experiments.small_lm.audit_data import audit_dataset
-from experiments.small_lm.train import DocumentBlockDataset
+from experiments.small_lm.train import DocumentBlockDataset, train_model
+from experiments.small_lm.train_tokenizer import train_tokenizer
 from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count, torch
 from experiments.small_lm.evaluate import read_numbered_prompts
+try:
+    from tokenizers import Tokenizer as _Tokenizer
+except ImportError:
+    _Tokenizer = None
+
+try:
+    from tokenizers import Tokenizer as _Tokenizer
+except ImportError:
+    _Tokenizer = None
+
 
 
 class FakeEncoding:
@@ -265,6 +278,19 @@ class ModelAndDatasetTests(unittest.TestCase):
         model = TinyGPT(config)
         self.assertEqual(parameter_count(model), 691_712)
 
+    def test_10m_experiment_configuration_has_exact_parameter_count(self):
+        config = ModelConfig(
+            vocab_size=8192,
+            block_size=512,
+            n_layer=10,
+            n_head=8,
+            n_embd=256,
+            dropout=0.05,
+        )
+        model = TinyGPT(config)
+        self.assertEqual(parameter_count(model), 10_126_336)
+        self.assertIs(model.lm_head.weight, model.token_embedding.weight)
+
     def test_minimum_generation_length_suppresses_early_eos(self):
         config = ModelConfig(
             vocab_size=16, block_size=8, n_layer=1, n_head=1, n_embd=8, dropout=0.0
@@ -349,6 +375,134 @@ class ModelAndDatasetTests(unittest.TestCase):
             self.assertEqual(int(targets[4]), 2)
             self.assertEqual(int(inputs[3]), 1)
 
+
+
+@unittest.skipIf(
+    torch is None or _Tokenizer is None,
+    "PyTorch and tokenizers are optional experiment dependencies",
+)
+class ResumablePretrainingTests(unittest.TestCase):
+    def test_pretraining_checkpoint_restores_optimizer_and_validates_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            train_path = root / "train.jsonl"
+            validation_path = root / "validation.jsonl"
+            tokenizer_dir = root / "tokenizer"
+            first_output = root / "first"
+            second_output = root / "second"
+
+            template = (
+                "Language models learn patterns from sentences. "
+                "A useful training example contains words, punctuation, and context. "
+                "The model predicts the next token from the words that came before it. "
+            )
+            train_records = [
+                {
+                    "document_id": f"train-{index}",
+                    "source": "training-source",
+                    "text": template * 5 + f"This training document has number {index}.",
+                }
+                for index in range(18)
+            ]
+            validation_records = [
+                {
+                    "document_id": f"validation-{index}",
+                    "source": "validation-source",
+                    "text": template * 4 + f"This validation document has number {index}.",
+                }
+                for index in range(6)
+            ]
+            train_path.write_text(
+                "".join(json.dumps(item) + "\n" for item in train_records),
+                encoding="utf-8",
+            )
+            validation_path.write_text(
+                "".join(json.dumps(item) + "\n" for item in validation_records),
+                encoding="utf-8",
+            )
+            tokenizer_metadata = train_tokenizer(
+                train_path, tokenizer_dir, vocab_size=512, min_frequency=1
+            )
+            self.assertGreaterEqual(tokenizer_metadata["vocab_size"], 260)
+
+            def make_args(output_dir, init_checkpoint=None):
+                return argparse.Namespace(
+                    train=str(train_path),
+                    validation=str(validation_path),
+                    tokenizer=str(tokenizer_dir / "tokenizer.json"),
+                    init_checkpoint=(
+                        str(init_checkpoint) if init_checkpoint is not None else None
+                    ),
+                    output_dir=str(output_dir),
+                    max_steps=2 if init_checkpoint is None else 1,
+                    batch_size=1,
+                    sequence_length=16,
+                    layers=1,
+                    heads=4,
+                    width=16,
+                    dropout=0.0,
+                    learning_rate=1e-3,
+                    weight_decay=0.0,
+                    threads=1,
+                    seed=23,
+                    eval_interval=1,
+                    eval_batches=1,
+                    limit_train_documents=None,
+                    limit_validation_documents=None,
+                )
+
+            first_metrics = train_model(make_args(first_output))
+            first_checkpoint_path = first_output / "model.pt"
+            first_checkpoint = torch.load(
+                first_checkpoint_path, map_location="cpu", weights_only=True
+            )
+            self.assertEqual(first_metrics["steps_completed_total"], 2)
+            self.assertIn("optimizer_state_dict", first_checkpoint)
+            self.assertTrue(first_checkpoint["optimizer_state_dict"]["state"])
+
+            second_metrics = train_model(
+                make_args(second_output, first_checkpoint_path)
+            )
+            second_checkpoint = torch.load(
+                second_output / "model.pt", map_location="cpu", weights_only=True
+            )
+            self.assertTrue(second_metrics["initialized_from_checkpoint"])
+            self.assertEqual(second_metrics["steps_completed_before_run"], 2)
+            self.assertEqual(second_metrics["steps_completed_total"], 3)
+            self.assertEqual(
+                second_metrics["tokens_seen_before_run"], first_metrics["tokens_seen"]
+            )
+            self.assertEqual(
+                second_metrics["tokens_seen_total"],
+                first_metrics["tokens_seen"] + second_metrics["tokens_seen"],
+            )
+            self.assertEqual(
+                second_checkpoint["training_state"]["completed_steps"], 3
+            )
+            optimizer_steps = [
+                int(state["step"].item())
+                for state in second_checkpoint["optimizer_state_dict"]["state"].values()
+                if "step" in state
+            ]
+            self.assertTrue(optimizer_steps)
+            self.assertEqual(max(optimizer_steps), 3)
+
+            changed_tokenizer = root / "different-tokenizer"
+            changed_tokenizer.mkdir()
+            original_tokenizer = tokenizer_dir / "tokenizer.json"
+            changed_tokenizer_file = changed_tokenizer / "tokenizer.json"
+            changed_tokenizer_file.write_text(
+                original_tokenizer.read_text(encoding="utf-8") + "\n",
+                encoding="utf-8",
+            )
+            (changed_tokenizer / "tokenizer_config.json").write_text(
+                (tokenizer_dir / "tokenizer_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            bad_args = make_args(root / "bad-resume", second_output / "model.pt")
+            bad_args.tokenizer = str(changed_tokenizer / "tokenizer.json")
+            with self.assertRaisesRegex(ValueError, "different tokenizer file"):
+                train_model(bad_args)
 
 if __name__ == "__main__":
     unittest.main()
