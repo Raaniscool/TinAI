@@ -4,24 +4,32 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import json
+
 try:
     import torch
-    from tokenizers import Tokenizer
 except ImportError as exc:
     torch = None
-    Tokenizer = None
-    _IMPORT_ERROR = exc
+    _TORCH_IMPORT_ERROR = exc
 else:
-    _IMPORT_ERROR = None
+    _TORCH_IMPORT_ERROR = None
+
+try:
+    from tokenizers import Tokenizer
+except ImportError as exc:
+    Tokenizer = None
+    _TOKENIZERS_IMPORT_ERROR = exc
+else:
+    _TOKENIZERS_IMPORT_ERROR = None
 
 from experiments.small_lm.model import ModelConfig, TinyGPT
 
 
 def load_model(checkpoint_path: str | Path, tokenizer_path: str | Path):
-    if torch is None or Tokenizer is None:
-        raise ModuleNotFoundError(
-            "Install experiments/small_lm/requirements.txt before generating."
-        ) from _IMPORT_ERROR
+    if torch is None:
+        raise ModuleNotFoundError("PyTorch is required for generation.") from _TORCH_IMPORT_ERROR
+    if Tokenizer is None:
+        raise ModuleNotFoundError("Install experiments/small_lm/requirements.txt.") from _TOKENIZERS_IMPORT_ERROR
     checkpoint = torch.load(
         checkpoint_path, map_location="cpu", weights_only=True
     )
@@ -31,7 +39,7 @@ def load_model(checkpoint_path: str | Path, tokenizer_path: str | Path):
     model.eval()
     tokenizer = Tokenizer.from_file(str(tokenizer_path))
     metadata = tokenizer_path.with_name("tokenizer_config.json")
-    special = __import__("json").loads(metadata.read_text(encoding="utf-8"))["special_tokens"]
+    special = json.loads(metadata.read_text(encoding="utf-8"))["special_tokens"]
     return model, tokenizer, special
 
 
