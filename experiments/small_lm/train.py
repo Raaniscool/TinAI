@@ -208,19 +208,40 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         args.validation, tokenizer, args.sequence_length, bos_id, eos_id, pad_id,
         args.limit_validation_documents,
     )
-    config = ModelConfig(
-        vocab_size=tokenizer.get_vocab_size(),
-        block_size=args.sequence_length,
-        n_layer=args.layers,
-        n_head=args.heads,
-        n_embd=args.width,
-        dropout=args.dropout,
-    )
-    model = TinyGPT(config).to(device)
+    initial_checkpoint = None
+    if args.init_checkpoint:
+        initial_checkpoint = torch.load(
+            args.init_checkpoint, map_location="cpu", weights_only=True
+        )
+        config = ModelConfig(**initial_checkpoint["model_config"])
+        if config.vocab_size != tokenizer.get_vocab_size():
+            raise ValueError("Initial checkpoint and tokenizer vocabulary sizes do not match")
+        if config.block_size != args.sequence_length:
+            raise ValueError("sequence_length must match the initial checkpoint block_size")
+        model = TinyGPT(config).to(device)
+        model.load_state_dict(initial_checkpoint["state_dict"])
+    else:
+        config = ModelConfig(
+            vocab_size=tokenizer.get_vocab_size(),
+            block_size=args.sequence_length,
+            n_layer=args.layers,
+            n_head=args.heads,
+            n_embd=args.width,
+            dropout=args.dropout,
+        )
+        model = TinyGPT(config).to(device)
     count = parameter_count(model)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay
     )
+    if initial_checkpoint and "optimizer_state_dict" in initial_checkpoint:
+        optimizer.load_state_dict(initial_checkpoint["optimizer_state_dict"])
+    prior_training_state = (
+        initial_checkpoint.get("training_state", {})
+        if initial_checkpoint else {}
+    )
+    prior_steps = int(prior_training_state.get("completed_steps", 0))
+    prior_tokens = int(prior_training_state.get("tokens_seen_total", 0))
     loader_generator = torch.Generator().manual_seed(args.seed)
     loader = DataLoader(
         train_data,
@@ -293,6 +314,11 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "seed": args.seed,
         "parameters": count,
         "model_config": config.to_dict(),
+        "initialized_from_checkpoint": bool(args.init_checkpoint),
+        "steps_completed_before_run": prior_steps,
+        "steps_completed_total": prior_steps + args.max_steps,
+        "tokens_seen_before_run": prior_tokens,
+        "tokens_seen_total": prior_tokens + tokens_seen,
         "train_blocks": len(train_data),
         "validation_blocks": len(validation_data),
         "train_target_tokens": train_data.valid_target_tokens,
@@ -329,6 +355,13 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "format_version": 1,
         "model_config": config.to_dict(),
         "state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "training_state": {
+            "completed_steps": prior_steps + args.max_steps,
+            "tokens_seen_total": prior_tokens + tokens_seen,
+            "seed": args.seed,
+        },
+        "training_stage": "causal_pretraining",
         "tokenizer_path": tokenizer_path.name,
         "special_tokens": special,
     }
@@ -344,6 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--train", default="data/processed/train.jsonl")
     parser.add_argument("--validation", default="data/processed/validation.jsonl")
     parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
+    parser.add_argument("--init-checkpoint", help="Optional pretrained checkpoint to continue from")
     parser.add_argument("--output-dir", default="runs/first")
     parser.add_argument("--max-steps", type=int, default=1000)
     parser.add_argument("--batch-size", type=int, default=8)
