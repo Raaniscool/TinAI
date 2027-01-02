@@ -11,6 +11,7 @@ from experiments.small_lm.data import (
 )
 from experiments.small_lm.train import DocumentBlockDataset
 from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count, torch
+from experiments.small_lm.evaluate import read_numbered_prompts
 
 
 class FakeEncoding:
@@ -44,11 +45,20 @@ class DataPreparationTests(unittest.TestCase):
             path.write_text(
                 "*** START OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\n"
                 "A real sentence is kept.\n"
+                "A second sentence is retained.\n"
+                "A third sentence is also retained.\n"
                 "*** END OF THE PROJECT GUTENBERG EBOOK SAMPLE ***",
                 encoding="utf-8",
             )
             docs, _ = load_documents([path], mode="line")
-            self.assertEqual([item.text for item in docs], ["A real sentence is kept."])
+            self.assertEqual(
+                [item.text for item in docs],
+                [
+                    "A real sentence is kept.",
+                    "A second sentence is retained.",
+                    "A third sentence is also retained.",
+                ],
+            )
 
     def test_split_is_deterministic_and_has_no_document_overlap(self):
         docs = [
@@ -66,6 +76,12 @@ class DataPreparationTests(unittest.TestCase):
         self.assertFalse(sets[0] & sets[2])
         self.assertFalse(sets[1] & sets[2])
         self.assertEqual(sum(map(len, first.values())), len(docs))
+
+    def test_existing_evaluation_file_contains_exactly_30_prompts(self):
+        root = Path(__file__).resolve().parent
+        prompts = read_numbered_prompts(root / "EVALUATION_PROMPTS.md")
+        self.assertEqual(len(prompts), 30)
+        self.assertEqual([item["number"] for item in prompts], list(range(1, 31)))
 
     def test_prepare_dataset_writes_manifest_and_all_splits(self):
         with tempfile.TemporaryDirectory() as folder:
