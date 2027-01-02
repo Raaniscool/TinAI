@@ -9,6 +9,7 @@ on:
       - "experiments/small_lm/model.py"
       - "experiments/small_lm/train.py"
       - "experiments/small_lm/generate.py"
+      - "experiments/small_lm/10M_SMOKE_TEST.md"
       - "test_small_lm.py"
   workflow_dispatch:
 
