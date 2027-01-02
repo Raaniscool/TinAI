@@ -130,12 +130,11 @@ class DataPreparationTests(unittest.TestCase):
             self.assertEqual(saved["split_strategy"], "document")
 
 
-@unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
 class DatasetAuditTests(unittest.TestCase):
     def _write_split(self, root, name, records):
         path = root / f"{name}.jsonl"
         path.write_text(
-            "".join(json.dumps(record) + "\\n" for record in records),
+            "".join(json.dumps(record) + "\n" for record in records),
             encoding="utf-8",
         )
 
@@ -192,6 +191,7 @@ class DatasetAuditTests(unittest.TestCase):
             self.assertGreaterEqual(len(report["issues"]), 3)
 
 
+@unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
 @unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
 class ModelAndDatasetTests(unittest.TestCase):
     def test_model_parameter_count_and_output_shape(self):
