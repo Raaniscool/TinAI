@@ -40,9 +40,9 @@ class FineWebPreparationTests(unittest.TestCase):
             for i in range(100)
         ]
         with tempfile.TemporaryDirectory() as temporary:
-            report = prepare_records(rows, temporary, target_words=120)
+            report = prepare_records(rows, temporary, target_words=1200)
             self.assertEqual(report["counts"]["target_reached"], 1)
-            self.assertGreaterEqual(report["accepted_words_approximate"], 120)
+            self.assertGreaterEqual(report["accepted_words_approximate"], 1200)
             self.assertLess(report["counts"]["records_seen"], 100)
 
     def test_empty_or_invalid_quality_stream_fails_clearly(self):
