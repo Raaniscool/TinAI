@@ -22,6 +22,7 @@ class Document:
     document_id: str
     source: str
     text: str
+    source_index: int = 0
 
 
 def discover_text_files(inputs: Sequence[str | Path]) -> list[Path]:
@@ -123,7 +124,7 @@ def load_documents(
                 f"{path.name}\0{index}\0{fingerprint}".encode("utf-8")
             ).hexdigest()[:20]
             # Store only a filename, not a user's absolute local path.
-            documents.append(Document(identity, path.name, text))
+            documents.append(Document(identity, path.name, text, index))
 
     if len(documents) < 3:
         raise ValueError(
@@ -148,18 +149,33 @@ def split_documents(
     test_ratio: float = 0.05,
     strategy: str = "document",
 ) -> dict[str, list[Document]]:
-    """Deterministically split within each source to preserve source balance."""
+    """Split documents while retaining their original order within each source."""
     ratios = (train_ratio, validation_ratio, test_ratio)
     if any(value <= 0 for value in ratios) or abs(sum(ratios) - 1.0) > 1e-8:
         raise ValueError("Split ratios must all be positive and sum to exactly 1")
-    if strategy not in ("document", "source"):
-        raise ValueError("Split strategy must be 'document' or 'source'")
+    if strategy not in ("document", "source", "sequential"):
+        raise ValueError(
+            "Split strategy must be 'document', 'source', or 'sequential'"
+        )
 
     grouped: dict[str, list[Document]] = defaultdict(list)
     for document in documents:
         grouped[document.source].append(document)
 
     result = {"train": [], "validation": [], "test": []}
+
+    def order_key(item: Document) -> tuple[str, int, str]:
+        return (item.source.casefold(), item.source_index, item.document_id)
+
+    def counts_for_group(count: int) -> tuple[int, int]:
+        if count < 3:
+            raise ValueError("A source group needs at least three documents to split")
+        train_count = max(1, int(count * train_ratio))
+        validation_count = max(1, int(count * validation_ratio))
+        if train_count + validation_count >= count:
+            train_count = count - 2
+            validation_count = 1
+        return train_count, validation_count
 
     if strategy == "source":
         source_names = sorted(grouped)
@@ -187,8 +203,39 @@ def split_documents(
             result[split_name] = [
                 document for name in names for document in grouped[name]
             ]
-            result[split_name].sort(key=lambda item: item.document_id)
+            result[split_name].sort(key=order_key)
         return result
+
+    if strategy == "sequential":
+        # Hold out contiguous tails from every source. This prevents adjacent
+        # rows from the same dialogue/book section being randomly spread over
+        # train, validation, and test.
+        for source in sorted(grouped):
+            ordered = sorted(
+                grouped[source],
+                key=lambda item: (item.source_index, item.document_id),
+            )
+            if len(ordered) < 3:
+                result["train"].extend(ordered)
+                continue
+            train_count, validation_count = counts_for_group(len(ordered))
+            validation_end = train_count + validation_count
+            result["train"].extend(ordered[:train_count])
+            result["validation"].extend(ordered[train_count:validation_end])
+            result["test"].extend(ordered[validation_end:])
+
+        for split in result.values():
+            split.sort(key=order_key)
+        if not result["validation"] or not result["test"]:
+            raise ValueError(
+                "Sequential splitting needs at least one source with three or "
+                "more documents so validation and test can both be non-empty."
+            )
+        ids = [item.document_id for split in result.values() for item in split]
+        if len(ids) != len(set(ids)):
+            raise AssertionError("A document was assigned to more than one split")
+        return result
+
     small_groups: list[Document] = []
     for source in sorted(grouped):
         group = grouped[source]
@@ -198,47 +245,34 @@ def split_documents(
         rng = random.Random(f"{seed}:{source}")
         ordered = list(group)
         rng.shuffle(ordered)
-        count = len(ordered)
-        train_count = max(1, int(count * train_ratio))
-        validation_count = max(1, int(count * validation_ratio))
-        if train_count + validation_count >= count:
-            train_count = count - 2
-            validation_count = 1
+        train_count, validation_count = counts_for_group(len(ordered))
         result["train"].extend(ordered[:train_count])
-        result["validation"].extend(ordered[train_count:train_count + validation_count])
+        result["validation"].extend(
+            ordered[train_count:train_count + validation_count]
+        )
         result["test"].extend(ordered[train_count + validation_count:])
 
     if small_groups:
         rng = random.Random(seed)
         rng.shuffle(small_groups)
         if not result["validation"] or not result["test"]:
-            # If every source has fewer than three documents, distribute the
-            # pooled small groups so the global dataset still has three splits.
             if len(small_groups) < 3:
                 raise ValueError(
                     "At least three documents are required across the dataset "
                     "to create train, validation, and test splits."
                 )
-            count = len(small_groups)
-            train_count = max(1, int(count * train_ratio))
-            validation_count = max(1, int(count * validation_ratio))
-            if train_count + validation_count >= count:
-                train_count = count - 2
-                validation_count = 1
+            train_count, validation_count = counts_for_group(len(small_groups))
             result["train"].extend(small_groups[:train_count])
             result["validation"].extend(
                 small_groups[train_count:train_count + validation_count]
             )
             result["test"].extend(small_groups[train_count + validation_count:])
         else:
-            # Tiny sources cannot be independently stratified. Keep them in
-            # training rather than splitting a two-document source across eval.
             result["train"].extend(small_groups)
 
     for split in result.values():
-        split.sort(key=lambda item: item.document_id)
+        split.sort(key=order_key)
 
-    # Make sure all splits exist. Do not silently duplicate an item between splits.
     if not result["validation"] or not result["test"]:
         raise ValueError(
             "Could not form non-empty validation and test splits. Supply more "
@@ -251,7 +285,6 @@ def split_documents(
     if len(ids) != len(set(ids)):
         raise AssertionError("A document was assigned to more than one split")
     return result
-
 
 def write_jsonl(path: Path, documents: Iterable[Document]) -> int:
     count = 0
@@ -293,6 +326,7 @@ def prepare_dataset(
         "split_words_approximate": word_counts,
         "source_counts": dict(Counter(item.source for item in documents)),
         "deduplication": "exact normalized-text SHA-256; near-duplicates are not removed",
+        "record_order": "source_index ascending within each source is preserved in each split",
         "paths": {
             name: f"{name}.jsonl"
             for name in ("train", "validation", "test")
@@ -317,8 +351,13 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--min-characters", type=int, default=3)
     parser.add_argument(
-        "--split-strategy", choices=("document", "source"), default="document",
-        help="Split individual documents, or hold out entire source files.",
+        "--split-strategy",
+        choices=("document", "source", "sequential"),
+        default="document",
+        help=(
+            "Randomly split documents, hold out whole source files, or use "
+            "contiguous per-source train/validation/test sections."
+        ),
     )
     args = parser.parse_args()
     manifest = prepare_dataset(
