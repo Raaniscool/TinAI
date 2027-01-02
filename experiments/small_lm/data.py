@@ -86,7 +86,8 @@ def split_source_text(text: str, mode: str) -> list[str]:
         chunks = text.splitlines()
     else:
         raise ValueError(f"Unknown document mode: {mode}")
-    return [clean_document(chunk) for chunk in chunks if clean_document(chunk)]
+    cleaned = [clean_document(chunk) for chunk in chunks]
+    return [chunk for chunk in cleaned if chunk]
 
 
 def load_documents(
@@ -177,9 +178,29 @@ def split_documents(
     if small_groups:
         rng = random.Random(seed)
         rng.shuffle(small_groups)
-        # Small source groups cannot be independently stratified. Keep them in
-        # training rather than splitting a two-document source across evaluation.
-        result["train"].extend(small_groups)
+        if not result["validation"] or not result["test"]:
+            # If every source has fewer than three documents, distribute the
+            # pooled small groups so the global dataset still has three splits.
+            if len(small_groups) < 3:
+                raise ValueError(
+                    "At least three documents are required across the dataset "
+                    "to create train, validation, and test splits."
+                )
+            count = len(small_groups)
+            train_count = max(1, int(count * train_ratio))
+            validation_count = max(1, int(count * validation_ratio))
+            if train_count + validation_count >= count:
+                train_count = count - 2
+                validation_count = 1
+            result["train"].extend(small_groups[:train_count])
+            result["validation"].extend(
+                small_groups[train_count:train_count + validation_count]
+            )
+            result["test"].extend(small_groups[train_count + validation_count:])
+        else:
+            # Tiny sources cannot be independently stratified. Keep them in
+            # training rather than splitting a two-document source across eval.
+            result["train"].extend(small_groups)
 
     for split in result.values():
         split.sort(key=lambda item: item.document_id)
