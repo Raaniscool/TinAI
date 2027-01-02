@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - ".github/workflows/build-windows.yml"
       - ".github/workflows/small-lm-smoke.yml"
+      - ".github/workflows/babylm-source-audit.yml"
       - "experiments/**"
       - "test_small_lm.py"
       - "test_babylm_sources.py"
@@ -16,6 +17,7 @@ on:
     paths-ignore:
       - ".github/workflows/build-windows.yml"
       - ".github/workflows/small-lm-smoke.yml"
+      - ".github/workflows/babylm-source-audit.yml"
       - "experiments/**"
       - "test_small_lm.py"
       - "test_babylm_sources.py"
