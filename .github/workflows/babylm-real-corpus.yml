@@ -39,6 +39,7 @@ jobs:
         run: python -m unittest test_small_lm test_babylm_sources -v
 
       - name: Download the pinned BabyLM source snapshot
+        shell: bash
         run: |
           hf download BabyLM-community/BabyLM-2026-Strict-Small \
             --repo-type dataset \
@@ -46,6 +47,7 @@ jobs:
             --local-dir data/raw/BabyLM-2026-Strict-Small
 
       - name: Audit downloaded source files
+        shell: bash
         run: |
           python -m experiments.small_lm.audit_babylm_sources \
             data/raw/BabyLM-2026-Strict-Small \
@@ -53,6 +55,7 @@ jobs:
             --output runs/babylm-source-audit.json
 
       - name: Prepare contiguous source-preserving splits
+        shell: bash
         run: |
           python -m experiments.small_lm.data \
             data/raw/BabyLM-2026-Strict-Small \
@@ -61,6 +64,7 @@ jobs:
             --output data/processed/babylm
 
       - name: Train the BPE tokenizer from training data only
+        shell: bash
         run: |
           python -m experiments.small_lm.train_tokenizer \
             --training-jsonl data/processed/babylm/train.jsonl \
@@ -68,6 +72,7 @@ jobs:
             --vocab-size 2048
 
       - name: Audit prepared splits and exact BPE-token counts
+        shell: bash
         run: |
           python -m experiments.small_lm.audit_data \
             data/processed/babylm \
@@ -75,6 +80,7 @@ jobs:
             --output runs/babylm-sequential/dataset-audit.json
 
       - name: Train the first real-corpus language model
+        shell: bash
         run: |
           python -m experiments.small_lm.train \
             --train data/processed/babylm/train.jsonl \
@@ -90,6 +96,7 @@ jobs:
             --seed 17
 
       - name: Evaluate the unchanged 30-prompt test set
+        shell: bash
         run: |
           python -m experiments.small_lm.evaluate \
             --checkpoint runs/babylm-sequential/model.pt \
