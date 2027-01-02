@@ -1,0 +1,98 @@
+name: TinAI Multi-Turn Candidate Evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      capacity_run_id:
+        description: "Completed TinAI Capacity Comparison workflow run ID"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - id: control
+          - id: A-vocabulary
+          - id: B-capacity
+          - id: C-combined
+    steps:
+      - name: Check out evaluation code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU inference dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+
+      - name: Validate capacity run ID
+        shell: bash
+        env:
+          CAPACITY_RUN_ID: ${{ inputs.capacity_run_id }}
+        run: |
+          python - <<'PY'
+          import os
+          value = os.environ["CAPACITY_RUN_ID"]
+          if not value.isdecimal() or int(value) <= 0:
+              raise SystemExit("capacity_run_id must be a positive numeric GitHub Actions run ID")
+          PY
+
+      - name: Download this candidate from the completed capacity run
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-Capacity-${{ matrix.id }}
+          path: capacity-artifacts
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.capacity_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify checkpoint and tokenizer files
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.id }}
+        run: |
+          test -s "capacity-artifacts/runs/${VARIANT}/chat/model.pt"
+          test -s "capacity-artifacts/artifacts/${VARIANT}/tokenizer.json"
+          test -s "capacity-artifacts/artifacts/${VARIANT}/tokenizer_config.json"
+
+      - name: Generate the 12-dialogue, 34-turn evaluation
+        shell: bash
+        env:
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+          VARIANT: ${{ matrix.id }}
+        run: |
+          python -m experiments.small_lm.evaluate_dialogues \
+            --dialogues MULTITURN_EVALUATION.json \
+            --checkpoint "capacity-artifacts/runs/${VARIANT}/chat/model.pt" \
+            --tokenizer "capacity-artifacts/artifacts/${VARIANT}/tokenizer.json" \
+            --output "runs/${VARIANT}/chat/multiturn-evaluation.json" \
+            --seed 17 \
+            --max-new-tokens 80 \
+            --temperature 0.8 \
+            --top-k 40 \
+            --min-new-tokens 12
+
+      - name: Upload exact candidate generations
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-MultiTurn-${{ matrix.id }}
+          path: runs/${{ matrix.id }}/chat/multiturn-evaluation.json
+          if-no-files-found: error
+          retention-days: 30
