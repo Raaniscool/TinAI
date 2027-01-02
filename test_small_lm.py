@@ -265,6 +265,19 @@ class ModelAndDatasetTests(unittest.TestCase):
         model = TinyGPT(config)
         self.assertEqual(parameter_count(model), 691_712)
 
+    def test_10m_experiment_configuration_has_exact_parameter_count(self):
+        config = ModelConfig(
+            vocab_size=8192,
+            block_size=512,
+            n_layer=10,
+            n_head=8,
+            n_embd=256,
+            dropout=0.05,
+        )
+        model = TinyGPT(config)
+        self.assertEqual(parameter_count(model), 10_126_336)
+        self.assertIs(model.lm_head.weight, model.token_embedding.weight)
+
     def test_minimum_generation_length_suppresses_early_eos(self):
         config = ModelConfig(
             vocab_size=16, block_size=8, n_layer=1, n_head=1, n_embd=8, dropout=0.0
