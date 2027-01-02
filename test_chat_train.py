@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from experiments.small_lm.train_chat import AssistantOnlyDataset
+from experiments.small_lm.train_chat import AssistantOnlyDataset, torch
 
 
 class Encoding:
@@ -77,6 +77,23 @@ class ChatTrainingDatasetTests(unittest.TestCase):
                 dataset.supervised_tokens,
                 len("First answer.") + len("Second answer.") + 2,
             )
+
+    @unittest.skipIf(torch is None, "PyTorch is optional in data-only environments")
+    def test_dataset_item_returns_fixed_length_tensors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "chat.jsonl"
+            self._write(path, [
+                {"role": "user", "text": "Question?"},
+                {"role": "assistant", "text": "Answer."},
+            ])
+            dataset = AssistantOnlyDataset(
+                path, CharacterTokenizer(), sequence_length=32,
+                bos_token_id=1, eos_token_id=2, pad_token_id=0,
+            )
+            inputs, targets = dataset[0]
+            self.assertEqual(tuple(inputs.shape), (32,))
+            self.assertEqual(tuple(targets.shape), (32,))
+            self.assertTrue(bool(targets.ne(-100).any()))
 
     def test_rejects_non_alternating_roles(self):
         with tempfile.TemporaryDirectory() as folder:
