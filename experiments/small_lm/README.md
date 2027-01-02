@@ -1,0 +1,130 @@
+# TinAI small language model experiment
+
+This directory contains an isolated, offline-capable language-generation experiment. It does not change the TinAI desktop application, its model format, its updater, or the existing corpus trainer.
+
+The first model is a small decoder-only Transformer trained from scratch with next-token prediction. It is an experiment in learning readable continuations, not a claim of understanding, reliable reasoning, or factual accuracy.
+
+## 1. Environment
+
+Use Python 3.10 or newer. On a CPU-only Windows machine, create a separate virtual environment so the experiment's dependencies do not alter the desktop app environment.
+
+PowerShell or Command Prompt:
+
+~~~powershell
+py -3.12 -m venv .venv-small-lm
+.venv-small-lm\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r experiments/small_lm/requirements.txt
+~~~
+
+The PyTorch command above selects the official CPU wheel index. Check the current PyTorch installation page if the supported Python or wheel command changes.
+
+## 2. Get text files
+
+The experiment does not download training material automatically. This keeps source selection, license review, and the actual training inputs explicit.
+
+### Option A: current TinAI source texts
+
+Use the local plain-text books already downloaded by TinAI. They are often under %LOCALAPPDATA%\TinAI\data\raw or the project data directory, depending on the earlier training setup. Pass the directory containing those .txt files to the preparation script.
+
+### Option B: BabyLM 2026 Strict-Small
+
+The official dataset card currently lists six text files and a 10-million-token total. It includes spoken dialogue, child-directed speech, books, subtitles, simple encyclopedia text, and Switchboard samples. The dataset card is labelled MIT, but review the card and component-source provenance before redistributing any derived corpus or model.
+
+Install the Hugging Face CLI if it is not already installed, then download the dataset to a local folder:
+
+~~~powershell
+python -m pip install -U huggingface_hub
+hf download BabyLM-community/BabyLM-2026-Strict-Small --repo-type dataset --local-dir data\raw\BabyLM-2026-Strict-Small
+~~~
+
+The official card reports tokens, while the BabyLM track documentation describes a word budget. Do not treat those units as interchangeable. This experiment records its own approximate word counts and tokenizer token counts separately.
+
+The corpus contains dialogue-like material, but it is not a curated assistant-response dataset. Some speech transcripts can be repetitive, interrupted, or incomplete. Keep source names in the manifest and inspect samples before a long training run.
+
+## 3. Prepare train, validation, and test splits
+
+For the BabyLM text files, each non-empty source line is treated as one document:
+
+~~~powershell
+python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --output data\processed\babylm
+~~~
+
+For a directory containing one book per .txt file, paragraph mode is usually a better initial unit:
+
+~~~powershell
+python -m experiments.small_lm.data path\to\book_texts --document-mode paragraph --output data\processed\books
+~~~
+
+The preparation step:
+- preserves document text and source filenames;
+- removes Project Gutenberg wrapper markers when present;
+- normalizes line endings and spacing;
+- removes exact duplicate normalized documents;
+- assigns whole documents to one split;
+- writes JSONL files and a manifest with document counts and approximate word counts.
+
+Near-duplicate detection is not implemented yet. When paragraph mode is used on a single book file, paragraphs from that book can occur in different splits. For a stricter book-level holdout, put each book in its own file and add a source-grouped split mode before drawing conclusions. Do not call a paragraph-level split a fully independent book-level test.
+
+The preparation command fails rather than silently continuing when it cannot form all three splits.
+
+## 4. Train the tokenizer
+
+The byte-level BPE tokenizer is trained only from the training JSONL:
+
+~~~powershell
+python -m experiments.small_lm.train_tokenizer --training-jsonl data\processed\babylm\train.jsonl --output-dir artifacts\babylm --vocab-size 2048
+~~~
+
+It saves tokenizer.json and tokenizer_config.json. Validation and test text are never passed to tokenizer training.
+
+## 5. Run a small CPU benchmark first
+
+Start with only a small number of documents, a shorter context, and 20 optimizer steps:
+
+~~~powershell
+python -m experiments.small_lm.train --train data\processed\babylm\train.jsonl --validation data\processed\babylm\validation.jsonl --tokenizer artifacts\babylm\tokenizer.json --output-dir runs\cpu-smoke --limit-train-documents 500 --limit-validation-documents 100 --sequence-length 64 --batch-size 4 --max-steps 20 --eval-interval 10 --threads 2
+~~~
+
+This is a pipeline and speed smoke test, not enough training to judge language quality. Check runs/cpu-smoke/metrics.json for:
+- parameter count and model settings;
+- elapsed training time and training tokens per second;
+- validation loss;
+- process resident-memory snapshot after training when psutil is available.
+
+The memory field is a post-training resident-memory snapshot, not a measured peak. Do not describe it as peak RAM use.
+
+If the smoke test is stable, try the full initial model settings:
+
+~~~powershell
+python -m experiments.small_lm.train --train data\processed\babylm\train.jsonl --validation data\processed\babylm\validation.jsonl --tokenizer artifacts\babylm\tokenizer.json --output-dir runs\babylm-256 --sequence-length 256 --batch-size 8 --max-steps 1000 --eval-interval 50 --threads 2
+~~~
+
+The initial architecture is two Transformer blocks, four attention heads, and width 128. The exact parameter count is printed and saved. Adjust thread count and batch size only after recording a baseline run.
+
+## 6. Generate and evaluate
+
+Generate a continuation locally:
+
+~~~powershell
+python -m experiments.small_lm.generate "Why do plants need sunlight?" --checkpoint runs\babylm-256\model.pt --tokenizer artifacts\babylm\tokenizer.json
+~~~
+
+Run the unchanged 30-prompt TinAI comparison set:
+
+~~~powershell
+python -m experiments.small_lm.evaluate --checkpoint runs\babylm-256\model.pt --tokenizer artifacts\babylm\tokenizer.json --output runs\babylm-256\evaluation.json
+~~~
+
+The report records exact generations, response time, and sampling settings. It does not automatically grade relevance or truth. Score grammar, relevance, coherence, completeness, and factual correctness separately. Keep the fixed prompts and all evaluation outputs out of training data.
+
+## 7. Experiment safeguards
+
+- Keep this experiment isolated from tinai.py and tinai_gui.py.
+- Do not merge validation or test data into the tokenizer or training set.
+- Do not concatenate unrelated source documents without an explicit end-of-document boundary.
+- A lower validation loss does not prove useful chat behavior.
+- A fluent but irrelevant or false answer is not a successful answer.
+- Compare against the current sentence retriever and four-gram baseline using identical prompts.
+- Do not integrate or release the neural model until repeatable held-out results are better.
