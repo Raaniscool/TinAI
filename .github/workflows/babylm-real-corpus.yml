@@ -1,4 +1,4 @@
-name: BabyLM First Real-Data Experiment
+name: TinAI Pretraining and Chat Fine-Tuning
 
 on:
   push:
@@ -75,17 +75,17 @@ jobs:
       - name: Download pinned OASST1 English conversation source
         shell: bash
         run: |
-          hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz \\
-            --repo-type dataset \\
-            --revision fdf72ae0827c1cda404aff25b6603abec9e3399b \\
+          hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz \
+            --repo-type dataset \
+            --revision fdf72ae0827c1cda404aff25b6603abec9e3399b \
             --local-dir data/raw/oasst1
 
       - name: Prepare reviewed English conversations with tree-level splits
         shell: bash
         run: |
-          python -m experiments.small_lm.prepare_oasst \\
-            data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz \\
-            --output data/processed/oasst1 \\
+          python -m experiments.small_lm.prepare_oasst \
+            data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz \
+            --output data/processed/oasst1 \
             --max-context-messages 8
 
       - name: Train the BPE tokenizer from training data only
@@ -114,8 +114,8 @@ jobs:
             --output-dir runs/babylm-sequential \
             --sequence-length 256 \
             --batch-size 8 \
-            --max-steps 1000 \
-            --eval-interval 100 \
+            --max-steps 16118 \
+            --eval-interval 1000 \
             --eval-batches 20 \
             --threads 2 \
             --seed 17
@@ -134,20 +134,43 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Evaluate the unchanged 30-prompt test set
+      - name: Fine-tune the pretrained model on assistant conversations
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train_chat \
+            --train data/processed/oasst1/train.jsonl \
+            --validation data/processed/oasst1/validation.jsonl \
+            --tokenizer artifacts/babylm/tokenizer.json \
+            --init-checkpoint runs/babylm-sequential/model.pt \
+            --output-dir runs/oasst-chat \
+            --sequence-length 256 \
+            --batch-size 8 \
+            --max-steps 3000 \
+            --eval-interval 250 \
+            --eval-batches 20 \
+            --threads 2 \
+            --seed 17
+
+      - name: Evaluate the unchanged 30-prompt set in chat format
         shell: bash
         run: |
           python -m experiments.small_lm.evaluate \
-            --checkpoint runs/babylm-sequential/model.pt \
+            --checkpoint runs/oasst-chat/model.pt \
             --tokenizer artifacts/babylm/tokenizer.json \
-            --output runs/babylm-sequential/evaluation.json \
+            --output runs/oasst-chat/evaluation.json \
             --seed 17 \
-            --min-new-tokens 12
+            --min-new-tokens 12 \
+            --chat-format
 
-      - name: Upload the 30-prompt evaluation report
+      - name: Upload the supervised chat checkpoint and evaluation
         uses: actions/upload-artifact@v4
         with:
-          name: TinAI-BabyLM-30-Prompt-Evaluation
-          path: runs/babylm-sequential/evaluation.json
+          name: TinAI-OASST1-Chat-Checkpoint
+          path: |
+            runs/oasst-chat/model.pt
+            runs/oasst-chat/metrics.json
+            runs/oasst-chat/evaluation.json
+            data/processed/oasst1/dataset_manifest.json
+            runs/babylm-sequential/metrics.json
           if-no-files-found: error
           retention-days: 30
