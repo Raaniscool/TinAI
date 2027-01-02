@@ -35,7 +35,7 @@ from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count
 
 
 class DocumentBlockDataset(Dataset):
-    """Packed token blocks that never cross a source-document boundary."""
+    """Pack records into context windows without crossing source-file boundaries."""
 
     def __init__(
         self,
@@ -49,11 +49,32 @@ class DocumentBlockDataset(Dataset):
     ) -> None:
         if sequence_length < 2:
             raise ValueError("sequence_length must be at least 2")
+        if max_documents is not None and max_documents < 1:
+            raise ValueError("max_documents must be at least 1")
         self.sequence_length = sequence_length
         self.pad_token_id = pad_token_id
         self.tokens = array("I")
         self.blocks: list[tuple[int, int]] = []
-        documents = 0
+        self.documents = 0
+        self.valid_target_tokens = 0
+        self.padding_slots = 0
+
+        def append_source_stream(stream: array) -> None:
+            if len(stream) < 2:
+                return
+            base = len(self.tokens)
+            self.tokens.extend(stream)
+            target_count = len(stream) - 1
+            block_count = (target_count + sequence_length - 1) // sequence_length
+            self.valid_target_tokens += target_count
+            self.padding_slots += block_count * sequence_length - target_count
+            for offset in range(0, target_count, sequence_length):
+                valid_length = min(sequence_length + 1, len(stream) - offset)
+                if valid_length >= 2:
+                    self.blocks.append((base + offset, valid_length))
+
+        current_source: str | None = None
+        source_stream = array("I")
         path = Path(jsonl_path)
         with path.open("r", encoding="utf-8") as handle:
             for line_number, line in enumerate(handle, start=1):
@@ -61,25 +82,35 @@ class DocumentBlockDataset(Dataset):
                     continue
                 record = json.loads(line)
                 text = record.get("text")
+                source = record.get("source")
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError(f"Invalid text at {path}:{line_number}")
-                ids = [bos_token_id, *tokenizer.encode(text).ids, eos_token_id]
-                if len(ids) < 2:
-                    continue
-                base = len(self.tokens)
-                self.tokens.extend(ids)
-                for offset in range(0, len(ids) - 1, sequence_length):
-                    valid_length = min(sequence_length + 1, len(ids) - offset)
-                    if valid_length >= 2:
-                        self.blocks.append((base + offset, valid_length))
-                documents += 1
-                if max_documents is not None and documents >= max_documents:
+                if not isinstance(source, str) or not source:
+                    raise ValueError(f"Invalid source at {path}:{line_number}")
+
+                if current_source is not None and source != current_source:
+                    append_source_stream(source_stream)
+                    source_stream = array("I")
+                current_source = source
+
+                source_stream.extend(
+                    [bos_token_id, *tokenizer.encode(text).ids, eos_token_id]
+                )
+                self.documents += 1
+                if max_documents is not None and self.documents >= max_documents:
                     break
+
+        append_source_stream(source_stream)
         if not self.blocks:
             raise ValueError(f"No usable token blocks found in {path}")
 
     def __len__(self) -> int:
         return len(self.blocks)
+
+    @property
+    def padding_fraction(self) -> float:
+        total = self.valid_target_tokens + self.padding_slots
+        return self.padding_slots / total if total else 0.0
 
     def __getitem__(self, index: int):
         start, valid_length = self.blocks[index]
@@ -91,7 +122,6 @@ class DocumentBlockDataset(Dataset):
             inputs.extend([self.pad_token_id] * missing)
             targets.extend([self.pad_token_id] * missing)
         return torch.tensor(inputs, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
-
 
 def _memory_megabytes() -> float | None:
     try:
@@ -265,6 +295,12 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "model_config": config.to_dict(),
         "train_blocks": len(train_data),
         "validation_blocks": len(validation_data),
+        "train_target_tokens": train_data.valid_target_tokens,
+        "validation_target_tokens": validation_data.valid_target_tokens,
+        "train_padding_slots": train_data.padding_slots,
+        "validation_padding_slots": validation_data.padding_slots,
+        "train_padding_fraction": round(train_data.padding_fraction, 6),
+        "validation_padding_fraction": round(validation_data.padding_fraction, 6),
         "batch_size": args.batch_size,
         "max_steps": args.max_steps,
         "sequence_length": args.sequence_length,
