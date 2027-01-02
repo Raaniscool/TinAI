@@ -96,7 +96,7 @@ def main() -> None:
     args = parser.parse_args()
     model, tokenizer, special = load_model(args.checkpoint, args.tokenizer)
     prompt = (
-        f"<|user|>\\n{args.prompt}\\n<|assistant|>\\n"
+        f"<|user|>\n{args.prompt}\n<|assistant|>\n"
         if args.chat else args.prompt
     )
     print(generate_text(
