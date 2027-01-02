@@ -85,4 +85,4 @@ def run_smoke_test() -> dict[str, object]:
 
 if __name__ == "__main__":
     import json
-    print(json.dumps(run_smoke_test(), indent=2, ensure_ascii=False))
+    print(json.dumps(run_smoke_test(), indent=2, ensure_ascii=True))
