@@ -1,0 +1,61 @@
+name: BabyLM Source Audit
+
+on:
+  push:
+    branches:
+      - research/small-language-generation-2027-01
+    paths:
+      - ".github/workflows/babylm-source-audit.yml"
+      - "experiments/small_lm/audit_babylm_sources.py"
+  pull_request:
+    paths:
+      - ".github/workflows/babylm-source-audit.yml"
+      - "experiments/small_lm/audit_babylm_sources.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: babylm-source-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Hugging Face download client
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade huggingface_hub
+
+      - name: Download the pinned public dataset snapshot
+        run: |
+          hf download BabyLM-community/BabyLM-2026-Strict-Small \
+            --repo-type dataset \
+            --revision c92ab16b4f08858304b0815706065b3354d8fc0a \
+            --local-dir data/raw/BabyLM-2026-Strict-Small
+
+      - name: Audit the six source files
+        run: |
+          python -m experiments.small_lm.audit_babylm_sources \
+            data/raw/BabyLM-2026-Strict-Small \
+            --revision c92ab16b4f08858304b0815706065b3354d8fc0a \
+            --output runs/babylm-source-audit.json
+
+      - name: Publish audit metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: BabyLM-Source-Audit
+          path: runs/babylm-source-audit.json
+          if-no-files-found: error
+          retention-days: 14

@@ -6,3 +6,8 @@ dist/
 *.spec
 data/raw/
 models/
+.venv-small-lm/
+data/processed/
+artifacts/
+runs/
+dataset_audit.json

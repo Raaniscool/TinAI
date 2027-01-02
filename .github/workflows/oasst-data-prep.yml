@@ -1,0 +1,71 @@
+name: OASST Chat Corpus Preparation
+
+on:
+  push:
+    branches:
+      - research/small-language-generation-2027-01
+    paths:
+      - ".github/workflows/oasst-data-prep.yml"
+      - "experiments/small_lm/prepare_oasst.py"
+      - "experiments/small_lm/train_chat.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
+  pull_request:
+    paths:
+      - ".github/workflows/oasst-data-prep.yml"
+      - "experiments/small_lm/prepare_oasst.py"
+      - "experiments/small_lm/train_chat.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oasst-data-prep-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test OASST preparation and assistant-only training
+        run: python -m unittest test_oasst test_chat_train -v
+
+      - name: Install Hugging Face download client
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade huggingface_hub
+
+      - name: Download pinned OASST1 English conversation source
+        run: |
+          hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz \
+            --repo-type dataset \
+            --revision fdf72ae0827c1cda404aff25b6603abec9e3399b \
+            --local-dir data/raw/oasst1
+
+      - name: Prepare reviewed English conversations and audit tree splits
+        run: |
+          python -m experiments.small_lm.prepare_oasst \
+            data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz \
+            --output data/processed/oasst1 \
+            --max-context-messages 8
+          python -c "import json; p=json.load(open('data/processed/oasst1/dataset_manifest.json', encoding='utf-8')); assert p['cross_split_tree_leaks'] == 0; assert all(p['split_examples'][k] > 0 for k in ('train','validation','test')); print(json.dumps(p, indent=2))"
+
+      - name: Upload prepared chat splits and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-OASST1-Prepared-Chat-Data
+          path: data/processed/oasst1/
+          if-no-files-found: error
+          retention-days: 30

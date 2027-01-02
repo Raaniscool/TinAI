@@ -1,0 +1,354 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from experiments.small_lm.data import (
+    Document,
+    load_documents,
+    prepare_dataset,
+    split_documents,
+)
+from experiments.small_lm.audit_data import audit_dataset
+from experiments.small_lm.train import DocumentBlockDataset
+from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count, torch
+from experiments.small_lm.evaluate import read_numbered_prompts
+
+
+class FakeEncoding:
+    def __init__(self, ids):
+        self.ids = ids
+
+
+class FakeTokenizer:
+    def encode(self, text):
+        # Deterministic test-only mapping, not a production tokenizer.
+        return FakeEncoding([10 + (ord(word[0]) % 20) for word in text.split()[:8]])
+
+
+class DataPreparationTests(unittest.TestCase):
+    def test_line_mode_creates_independent_documents_and_deduplicates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "first.txt"
+            second = Path(folder) / "second.txt"
+            first.write_text("Alpha sentence.\nBeta sentence.\n", encoding="utf-8")
+            second.write_text("Alpha sentence.\nGamma sentence.\n", encoding="utf-8")
+            documents, stats = load_documents([first, second], mode="line")
+            self.assertEqual(len(documents), 3)
+            self.assertEqual(stats["exact_duplicates_removed"], 1)
+            self.assertEqual({item.text for item in documents}, {
+                "Alpha sentence.", "Beta sentence.", "Gamma sentence."
+            })
+
+    def test_gutenberg_wrappers_are_removed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.txt"
+            path.write_text(
+                "*** START OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\n"
+                "A real sentence is kept.\n"
+                "A second sentence is retained.\n"
+                "A third sentence is also retained.\n"
+                "*** END OF THE PROJECT GUTENBERG EBOOK SAMPLE ***",
+                encoding="utf-8",
+            )
+            docs, _ = load_documents([path], mode="line")
+            self.assertEqual(
+                [item.text for item in docs],
+                [
+                    "A real sentence is kept.",
+                    "A second sentence is retained.",
+                    "A third sentence is also retained.",
+                ],
+            )
+
+    def test_minimum_one_character_keeps_single_letter_utterances(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "speech.txt"
+            path.write_text("I\na\nNo\n", encoding="utf-8")
+            documents, stats = load_documents(
+                [path], mode="line", min_characters=1
+            )
+            self.assertEqual([item.text for item in documents], ["I", "a", "No"])
+            self.assertEqual(stats["short_documents_removed"], 0)
+
+    def test_split_is_deterministic_and_has_no_document_overlap(self):
+        docs = [
+            Document(f"id-{i}", "source.txt", f"Document number {i} contains enough text.")
+            for i in range(100)
+        ]
+        first = split_documents(docs, seed=21)
+        second = split_documents(docs, seed=21)
+        self.assertEqual(
+            {name: [doc.document_id for doc in items] for name, items in first.items()},
+            {name: [doc.document_id for doc in items] for name, items in second.items()},
+        )
+        sets = [{doc.document_id for doc in items} for items in first.values()]
+        self.assertFalse(sets[0] & sets[1])
+        self.assertFalse(sets[0] & sets[2])
+        self.assertFalse(sets[1] & sets[2])
+        self.assertEqual(sum(map(len, first.values())), len(docs))
+
+    def test_source_split_holds_out_entire_source_files(self):
+        docs = [
+            Document(f"{source}-{line}", f"{source}.txt", f"Unique text from {source} line {line}.")
+            for source in range(6)
+            for line in range(10)
+        ]
+        first = split_documents(docs, seed=31, strategy="source")
+        second = split_documents(docs, seed=31, strategy="source")
+        self.assertEqual(
+            {name: [doc.document_id for doc in items] for name, items in first.items()},
+            {name: [doc.document_id for doc in items] for name, items in second.items()},
+        )
+        memberships = {}
+        for split_name, items in first.items():
+            for document in items:
+                memberships.setdefault(document.source, set()).add(split_name)
+        self.assertTrue(all(len(splits) == 1 for splits in memberships.values()))
+        self.assertEqual(set(memberships), {f"{source}.txt" for source in range(6)})
+
+    def test_source_split_requires_three_distinct_sources(self):
+        docs = [
+            Document(str(index), "one.txt", f"One {index}.")
+            for index in range(3)
+        ]
+        with self.assertRaisesRegex(ValueError, "three distinct source"):
+            split_documents(docs, strategy="source")
+
+    def test_sequential_split_uses_contiguous_source_ranges(self):
+        docs = [
+            Document(f"{source}-{index}", source, f"Text {source} {index}.", index)
+            for source in ("alpha.txt", "beta.txt")
+            for index in range(100)
+        ]
+        splits = split_documents(docs, strategy="sequential")
+        expected = {
+            "train": list(range(90)),
+            "validation": list(range(90, 95)),
+            "test": list(range(95, 100)),
+        }
+        for split_name, items in splits.items():
+            self.assertEqual(
+                {source: [item.source_index for item in items if item.source == source]
+                 for source in ("alpha.txt", "beta.txt")},
+                {"alpha.txt": expected[split_name], "beta.txt": expected[split_name]},
+            )
+        ids = [{item.document_id for item in items} for items in splits.values()]
+        self.assertFalse(ids[0] & ids[1])
+        self.assertFalse(ids[0] & ids[2])
+        self.assertFalse(ids[1] & ids[2])
+
+    def test_existing_evaluation_file_contains_exactly_30_prompts(self):
+        root = Path(__file__).resolve().parent
+        prompts = read_numbered_prompts(root / "EVALUATION_PROMPTS.md")
+        self.assertEqual(len(prompts), 30)
+        self.assertEqual([item["number"] for item in prompts], list(range(1, 31)))
+
+    def test_prepare_dataset_writes_manifest_and_all_splits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            output = Path(folder) / "processed"
+            source.write_text("\n".join(
+                f"Line {i} contains a distinct sample sentence." for i in range(90)
+            ), encoding="utf-8")
+            manifest = prepare_dataset([source], output, mode="line")
+            self.assertEqual(manifest["split_documents"]["train"] +
+                             manifest["split_documents"]["validation"] +
+                             manifest["split_documents"]["test"], 90)
+            self.assertTrue((output / "train.jsonl").exists())
+            self.assertTrue((output / "validation.jsonl").exists())
+            self.assertTrue((output / "test.jsonl").exists())
+            saved = json.loads((output / "dataset_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["format_version"], 1)
+            self.assertEqual(saved["split_strategy"], "document")
+
+
+class DatasetAuditTests(unittest.TestCase):
+    def _write_split(self, root, name, records):
+        path = root / f"{name}.jsonl"
+        path.write_text(
+            "".join(json.dumps(record) + "\n" for record in records),
+            encoding="utf-8",
+        )
+
+    def test_source_holdout_audit_passes_without_printing_raw_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split, source in (
+                ("train", "books.txt"),
+                ("validation", "spoken.txt"),
+                ("test", "wiki.txt"),
+            ):
+                self._write_split(root, split, [{
+                    "document_id": split,
+                    "source": source,
+                    "text": f"Unique text for the {split} dataset.",
+                }])
+            (root / "dataset_manifest.json").write_text(
+                json.dumps({"split_strategy": "source"}), encoding="utf-8"
+            )
+            report = audit_dataset(root)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["source_overlap"], [])
+            self.assertEqual(report["duplicate_normalized_text_records"], 0)
+            self.assertEqual(report["splits"]["train"]["documents"], 1)
+
+    def test_audit_detects_cross_split_duplicates_and_source_leakage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repeated = "This exact document appears in multiple splits."
+            self._write_split(root, "train", [{
+                "document_id": "shared-id",
+                "source": "same-source.txt",
+                "text": repeated,
+            }])
+            self._write_split(root, "validation", [{
+                "document_id": "shared-id",
+                "source": "same-source.txt",
+                "text": repeated,
+            }])
+            self._write_split(root, "test", [{
+                "document_id": "test-id",
+                "source": "test-source.txt",
+                "text": "A separate held out record.",
+            }])
+            (root / "dataset_manifest.json").write_text(
+                json.dumps({"split_strategy": "source"}), encoding="utf-8"
+            )
+            report = audit_dataset(root)
+            self.assertEqual(report["status"], "warnings")
+            self.assertEqual(report["duplicate_document_ids"], 1)
+            self.assertEqual(report["duplicate_normalized_text_records"], 1)
+            self.assertEqual(report["cross_split_duplicate_text_records"], 1)
+            self.assertEqual(report["source_overlap"], ["same-source.txt"])
+            self.assertGreaterEqual(len(report["issues"]), 3)
+
+    def test_sequential_audit_checks_source_order_across_splits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for split, indices in (
+                ("train", [0, 1, 2]),
+                ("validation", [6, 7]),
+                ("test", [9, 10]),
+            ):
+                self._write_split(root, split, [{
+                    "document_id": f"{split}-{index}",
+                    "source": "book.txt",
+                    "source_index": index,
+                    "text": f"Unique record from book number {index}.",
+                } for index in indices])
+            (root / "dataset_manifest.json").write_text(
+                json.dumps({"split_strategy": "sequential"}), encoding="utf-8"
+            )
+            report = audit_dataset(root)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(
+                report["splits"]["train"]["source_index_ranges"]["book.txt"]["maximum"], 2
+            )
+            self.assertEqual(
+                report["splits"]["validation"]["source_index_ranges"]["book.txt"]["minimum"], 6
+            )
+
+
+@unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
+class ModelAndDatasetTests(unittest.TestCase):
+    def test_model_parameter_count_and_output_shape(self):
+        torch.manual_seed(3)
+        config = ModelConfig(vocab_size=300, block_size=16, n_layer=2, n_head=4, n_embd=32)
+        model = TinyGPT(config)
+        output = model(torch.tensor([[1, 2, 3, 4]], dtype=torch.long))
+        self.assertEqual(tuple(output.shape), (1, 4, 300))
+        self.assertLess(parameter_count(model), 100_000)
+
+    def test_initial_research_configuration_has_expected_parameter_count(self):
+        config = ModelConfig(vocab_size=2048)
+        model = TinyGPT(config)
+        self.assertEqual(parameter_count(model), 691_712)
+
+    def test_minimum_generation_length_suppresses_early_eos(self):
+        config = ModelConfig(
+            vocab_size=16, block_size=8, n_layer=1, n_head=1, n_embd=8, dropout=0.0
+        )
+        model = TinyGPT(config)
+        def force_eos(input_ids):
+            logits = torch.zeros(
+                input_ids.shape[0], input_ids.shape[1], config.vocab_size
+            )
+            logits[:, :, 3] = 100.0
+            return logits
+        model.forward = force_eos
+        output = model.generate(
+            torch.tensor([[2]], dtype=torch.long),
+            max_new_tokens=4,
+            min_new_tokens=2,
+            temperature=1.0,
+            top_k=1,
+            eos_token_id=3,
+            forbidden_token_ids=[0, 1, 2],
+        )[0].tolist()
+        generated = output[1:]
+        self.assertEqual(len(generated), 3)
+        self.assertNotIn(3, generated[:2])
+        self.assertEqual(generated[2], 3)
+
+    def test_future_tokens_do_not_change_previous_logits(self):
+        torch.manual_seed(4)
+        config = ModelConfig(
+            vocab_size=300, block_size=16, n_layer=2, n_head=4, n_embd=32, dropout=0.0
+        )
+        model = TinyGPT(config).eval()
+        first = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+        changed_future = torch.tensor([[1, 2, 99, 88]], dtype=torch.long)
+        with torch.inference_mode():
+            logits_a = model(first)
+            logits_b = model(changed_future)
+        self.assertTrue(torch.allclose(logits_a[:, :2], logits_b[:, :2], atol=1e-6))
+
+    def test_dataset_blocks_never_join_two_documents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "train.jsonl"
+            records = [
+                {"document_id": "a", "source": "a.txt", "text": "first"},
+                {"document_id": "b", "source": "b.txt", "text": "second"},
+            ]
+            path.write_text(
+                "".join(json.dumps(record) + "\n" for record in records),
+                encoding="utf-8",
+            )
+            dataset = DocumentBlockDataset(
+                path, FakeTokenizer(), sequence_length=8,
+                bos_token_id=1, eos_token_id=2, pad_token_id=0,
+            )
+            self.assertEqual(len(dataset), 2)
+            _, target_a = dataset[0]
+            _, target_b = dataset[1]
+            self.assertEqual(int(target_a[1]), 2)
+            self.assertEqual(int(target_b[1]), 2)
+
+    def test_dataset_packs_adjacent_records_within_each_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "train.jsonl"
+            records = [
+                {"document_id": "a", "source": "same.txt", "source_index": 0, "text": "first"},
+                {"document_id": "b", "source": "same.txt", "source_index": 1, "text": "second"},
+            ]
+            path.write_text(
+                "".join(json.dumps(record) + "\n" for record in records),
+                encoding="utf-8",
+            )
+            dataset = DocumentBlockDataset(
+                path, FakeTokenizer(), sequence_length=5,
+                bos_token_id=1, eos_token_id=2, pad_token_id=0,
+            )
+            self.assertEqual(len(dataset), 1)
+            self.assertEqual(dataset.valid_target_tokens, 5)
+            self.assertEqual(dataset.padding_slots, 0)
+            inputs, targets = dataset[0]
+            self.assertEqual(int(targets[1]), 2)
+            self.assertEqual(int(targets[2]), 1)
+            self.assertEqual(int(targets[4]), 2)
+            self.assertEqual(int(inputs[3]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

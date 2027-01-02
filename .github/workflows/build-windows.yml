@@ -5,8 +5,32 @@ on:
     branches: [main]
     paths-ignore:
       - ".github/workflows/build-windows.yml"
+      - ".github/workflows/small-lm-smoke.yml"
+      - ".github/workflows/babylm-source-audit.yml"
+      - ".github/workflows/babylm-real-corpus.yml"
+      - "experiments/**"
+      - "test_small_lm.py"
+      - "test_babylm_sources.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
+      - ".github/workflows/oasst-data-prep.yml"
+      - "SMALL_LANGUAGE_MODEL_RESEARCH.md"
+      - ".gitignore"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - ".github/workflows/build-windows.yml"
+      - ".github/workflows/small-lm-smoke.yml"
+      - ".github/workflows/babylm-source-audit.yml"
+      - ".github/workflows/babylm-real-corpus.yml"
+      - "experiments/**"
+      - "test_small_lm.py"
+      - "test_babylm_sources.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
+      - ".github/workflows/oasst-data-prep.yml"
+      - "SMALL_LANGUAGE_MODEL_RESEARCH.md"
+      - ".gitignore"
   workflow_dispatch:
 
 permissions:

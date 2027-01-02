@@ -1,0 +1,3 @@
+torch>=2.2
+tokenizers>=0.19,<1.0
+psutil>=5.9

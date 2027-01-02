@@ -1,0 +1,59 @@
+name: Small LM CPU Smoke Test
+
+on:
+  push:
+    paths:
+      - "experiments/small_lm/**"
+      - "test_small_lm.py"
+      - ".github/workflows/small-lm-smoke.yml"
+  pull_request:
+    paths:
+      - "experiments/small_lm/**"
+      - "test_small_lm.py"
+      - ".github/workflows/small-lm-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: small-lm-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpu-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install experiment dependencies
+        run: python -m pip install -r experiments/small_lm/requirements.txt
+
+      - name: Run data and architecture tests
+        run: python -m unittest test_small_lm test_babylm_sources -v
+
+      - name: Run end-to-end CPU smoke test
+        run: python -m experiments.small_lm.smoke_test
+
+      - name: Benchmark the full-size CPU model
+        run: python -m experiments.small_lm.cpu_benchmark --steps 10 --warmup-steps 2 --batch-size 2 --sequence-length 256 --threads 2 --output small-lm-cpu-benchmark.json
+
+      - name: Upload CPU benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: Small-LM-CPU-Benchmark
+          path: small-lm-cpu-benchmark.json
+          if-no-files-found: error
+          retention-days: 30

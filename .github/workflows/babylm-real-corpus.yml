@@ -1,0 +1,176 @@
+name: TinAI Pretraining and Chat Fine-Tuning
+
+on:
+  push:
+    branches:
+      - research/small-language-generation-2027-01
+    paths:
+      - ".github/workflows/babylm-real-corpus.yml"
+      - "experiments/small_lm/generate.py"
+      - "experiments/small_lm/evaluate.py"
+      - "experiments/small_lm/prepare_oasst.py"
+      - "experiments/small_lm/train_chat.py"
+      - "experiments/small_lm/smoke_test.py"
+      - "test_small_lm.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: babylm-real-corpus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  train:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+          python -m pip install --upgrade huggingface_hub
+
+      - name: Run the verified data, model, and chat tests
+        run: python -m unittest test_small_lm test_babylm_sources test_oasst test_chat_train -v
+
+      - name: Download the pinned BabyLM source snapshot
+        shell: bash
+        run: |
+          hf download BabyLM-community/BabyLM-2026-Strict-Small \
+            --repo-type dataset \
+            --revision c92ab16b4f08858304b0815706065b3354d8fc0a \
+            --local-dir data/raw/BabyLM-2026-Strict-Small
+
+      - name: Audit downloaded source files
+        shell: bash
+        run: |
+          python -m experiments.small_lm.audit_babylm_sources \
+            data/raw/BabyLM-2026-Strict-Small \
+            --revision c92ab16b4f08858304b0815706065b3354d8fc0a \
+            --output runs/babylm-source-audit.json
+
+      - name: Prepare contiguous source-preserving splits
+        shell: bash
+        run: |
+          python -m experiments.small_lm.data \
+            data/raw/BabyLM-2026-Strict-Small \
+            --document-mode line \
+            --min-characters 1 \
+            --split-strategy sequential \
+            --output data/processed/babylm
+
+      - name: Download pinned OASST1 English conversation source
+        shell: bash
+        run: |
+          hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz \
+            --repo-type dataset \
+            --revision fdf72ae0827c1cda404aff25b6603abec9e3399b \
+            --local-dir data/raw/oasst1
+
+      - name: Prepare reviewed English conversations with tree-level splits
+        shell: bash
+        run: |
+          python -m experiments.small_lm.prepare_oasst \
+            data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz \
+            --output data/processed/oasst1 \
+            --max-context-messages 8
+
+      - name: Train the BPE tokenizer from training data only
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train_tokenizer \
+            --training-jsonl data/processed/babylm/train.jsonl \
+            --output-dir artifacts/babylm \
+            --vocab-size 2048
+
+      - name: Audit prepared splits and exact BPE-token counts
+        shell: bash
+        run: |
+          python -m experiments.small_lm.audit_data \
+            data/processed/babylm \
+            --tokenizer artifacts/babylm/tokenizer.json \
+            --output runs/babylm-sequential/dataset-audit.json
+
+      - name: Train the first real-corpus language model
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train \
+            --train data/processed/babylm/train.jsonl \
+            --validation data/processed/babylm/validation.jsonl \
+            --tokenizer artifacts/babylm/tokenizer.json \
+            --output-dir runs/babylm-sequential \
+            --sequence-length 256 \
+            --batch-size 8 \
+            --max-steps 16118 \
+            --eval-interval 1000 \
+            --eval-batches 20 \
+            --threads 2 \
+            --seed 17
+
+      - name: Preserve trained checkpoint and audit reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-BabyLM-Training-Checkpoint
+          path: |
+            runs/babylm-source-audit.json
+            runs/babylm-sequential/dataset-audit.json
+            runs/babylm-sequential/metrics.json
+            runs/babylm-sequential/model.pt
+            artifacts/babylm/tokenizer.json
+            artifacts/babylm/tokenizer_config.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Fine-tune the pretrained model on assistant conversations
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train_chat \
+            --train data/processed/oasst1/train.jsonl \
+            --validation data/processed/oasst1/validation.jsonl \
+            --tokenizer artifacts/babylm/tokenizer.json \
+            --init-checkpoint runs/babylm-sequential/model.pt \
+            --output-dir runs/oasst-chat \
+            --sequence-length 256 \
+            --batch-size 8 \
+            --max-steps 3000 \
+            --eval-interval 250 \
+            --eval-batches 20 \
+            --threads 2 \
+            --seed 17
+
+      - name: Evaluate the unchanged 30-prompt set in chat format
+        shell: bash
+        run: |
+          python -m experiments.small_lm.evaluate \
+            --checkpoint runs/oasst-chat/model.pt \
+            --tokenizer artifacts/babylm/tokenizer.json \
+            --output runs/oasst-chat/evaluation.json \
+            --seed 17 \
+            --min-new-tokens 12 \
+            --chat-format
+
+      - name: Upload the supervised chat checkpoint and evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-OASST1-Chat-Checkpoint
+          path: |
+            runs/oasst-chat/model.pt
+            runs/oasst-chat/metrics.json
+            runs/oasst-chat/evaluation.json
+            data/processed/oasst1/dataset_manifest.json
+            runs/babylm-sequential/metrics.json
+          if-no-files-found: error
+          retention-days: 30
