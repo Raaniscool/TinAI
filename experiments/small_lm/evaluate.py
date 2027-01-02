@@ -40,6 +40,7 @@ def evaluate(
     top_k: int = 40,
     seed: int = 17,
     min_new_tokens: int = 12,
+    chat_format: bool = False,
 ) -> dict[str, object]:
     import torch
 
@@ -51,12 +52,15 @@ def evaluate(
     results = []
     for item in prompts:
         started = time.perf_counter()
+        prompt_text = str(item["prompt"])
+        if chat_format:
+            prompt_text = f"<|user|>\\n{prompt_text}\\n<|assistant|>\\n"
         response = generate_text(
-            model, tokenizer, special, str(item["prompt"]),
+            model, tokenizer, special, prompt_text,
             max_new_tokens, temperature, top_k,
         )
         constrained_response = generate_text(
-            model, tokenizer, special, str(item["prompt"]),
+            model, tokenizer, special, prompt_text,
             max_new_tokens, temperature, top_k, min_new_tokens,
         )
         elapsed = time.perf_counter() - started
@@ -89,6 +93,7 @@ def evaluate(
             "temperature": temperature,
             "top_k": top_k,
             "diagnostic_min_new_tokens": min_new_tokens,
+            "chat_format": chat_format,
         },
         "count": len(results),
         "results": results,
@@ -122,11 +127,12 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--min-new-tokens", type=int, default=12)
+    parser.add_argument("--chat-format", action="store_true")
     args = parser.parse_args()
     report = evaluate(
         args.prompts, args.checkpoint, args.tokenizer, args.output,
         args.max_new_tokens, args.temperature, args.top_k, args.seed,
-        args.min_new_tokens,
+        args.min_new_tokens, args.chat_format,
     )
     print(f'Saved {report["count"]} generations to {args.output}')
 
