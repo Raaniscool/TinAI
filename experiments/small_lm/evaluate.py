@@ -39,6 +39,7 @@ def evaluate(
     temperature: float = 0.8,
     top_k: int = 40,
     seed: int = 17,
+    min_new_tokens: int = 12,
 ) -> dict[str, object]:
     import torch
 
@@ -54,17 +55,28 @@ def evaluate(
             model, tokenizer, special, str(item["prompt"]),
             max_new_tokens, temperature, top_k,
         )
+        constrained_response = generate_text(
+            model, tokenizer, special, str(item["prompt"]),
+            max_new_tokens, temperature, top_k, min_new_tokens,
+        )
         elapsed = time.perf_counter() - started
         results.append({
             "number": item["number"],
             "prompt": item["prompt"],
             "response": response,
-            "latency_seconds": round(elapsed, 4),
             "response_words": len(response.split()),
+            "response_min_new_tokens": constrained_response,
+            "response_min_new_tokens_words": len(constrained_response.split()),
             "human_scores": None,
             "factuality": "not_checked",
+            "note": "The constrained variant suppresses EOS for the configured initial token count; it is diagnostic, not a quality improvement.",
         })
-        print(f'{item["number"]:02d}. {item["prompt"]}\n    {response}', flush=True)
+        print(
+            f'{item["number"]:02d}. {item["prompt"]}\n'
+            f'    unconstrained: {response}\n'
+            f'    min-{min_new_tokens}-tokens: {constrained_response}',
+            flush=True,
+        )
 
     report = {
         "format_version": 1,
@@ -76,6 +88,7 @@ def evaluate(
             "max_new_tokens": max_new_tokens,
             "temperature": temperature,
             "top_k": top_k,
+            "diagnostic_min_new_tokens": min_new_tokens,
         },
         "count": len(results),
         "results": results,
@@ -108,10 +121,12 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--min-new-tokens", type=int, default=12)
     args = parser.parse_args()
     report = evaluate(
         args.prompts, args.checkpoint, args.tokenizer, args.output,
         args.max_new_tokens, args.temperature, args.top_k, args.seed,
+        args.min_new_tokens,
     )
     print(f'Saved {report["count"]} generations to {args.output}')
 
