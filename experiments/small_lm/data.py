@@ -146,16 +146,49 @@ def split_documents(
     train_ratio: float = 0.90,
     validation_ratio: float = 0.05,
     test_ratio: float = 0.05,
+    strategy: str = "document",
 ) -> dict[str, list[Document]]:
     """Deterministically split within each source to preserve source balance."""
     ratios = (train_ratio, validation_ratio, test_ratio)
     if any(value <= 0 for value in ratios) or abs(sum(ratios) - 1.0) > 1e-8:
         raise ValueError("Split ratios must all be positive and sum to exactly 1")
+    if strategy not in ("document", "source"):
+        raise ValueError("Split strategy must be 'document' or 'source'")
+
     grouped: dict[str, list[Document]] = defaultdict(list)
     for document in documents:
         grouped[document.source].append(document)
 
     result = {"train": [], "validation": [], "test": []}
+
+    if strategy == "source":
+        source_names = sorted(grouped)
+        if len(source_names) < 3:
+            raise ValueError(
+                "Source-level splitting requires at least three distinct source "
+                "files. Use --split-strategy document when only one or two "
+                "source files are available."
+            )
+        rng = random.Random(seed)
+        rng.shuffle(source_names)
+        source_count = len(source_names)
+        train_count = max(1, int(source_count * train_ratio))
+        validation_count = max(1, int(source_count * validation_ratio))
+        if train_count + validation_count >= source_count:
+            train_count = source_count - 2
+            validation_count = 1
+
+        selected_sources = {
+            "train": source_names[:train_count],
+            "validation": source_names[train_count:train_count + validation_count],
+            "test": source_names[train_count + validation_count:],
+        }
+        for split_name, names in selected_sources.items():
+            result[split_name] = [
+                document for name in names for document in grouped[name]
+            ]
+            result[split_name].sort(key=lambda item: item.document_id)
+        return result
     small_groups: list[Document] = []
     for source in sorted(grouped):
         group = grouped[source]
@@ -235,9 +268,10 @@ def prepare_dataset(
     mode: str = "paragraph",
     seed: int = 17,
     min_characters: int = 3,
+    split_strategy: str = "document",
 ) -> dict[str, object]:
     documents, load_stats = load_documents(inputs, mode, min_characters)
-    splits = split_documents(documents, seed=seed)
+    splits = split_documents(documents, seed=seed, strategy=split_strategy)
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     split_counts = {
@@ -251,6 +285,7 @@ def prepare_dataset(
     manifest: dict[str, object] = {
         "format_version": 1,
         "document_mode": mode,
+        "split_strategy": split_strategy,
         "seed": seed,
         "ratios_requested": {"train": 0.90, "validation": 0.05, "test": 0.05},
         "load_stats": load_stats,
@@ -281,10 +316,14 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--min-characters", type=int, default=3)
+    parser.add_argument(
+        "--split-strategy", choices=("document", "source"), default="document",
+        help="Split individual documents, or hold out entire source files.",
+    )
     args = parser.parse_args()
     manifest = prepare_dataset(
         args.inputs, args.output, args.document_mode, args.seed,
-        args.min_characters,
+        args.min_characters, args.split_strategy,
     )
     print(json.dumps(manifest, indent=2, ensure_ascii=False))
 
