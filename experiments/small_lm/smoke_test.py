@@ -77,7 +77,12 @@ def run_smoke_test() -> dict[str, object]:
             "tokenizer_vocab_size": tokenizer_meta["vocab_size"],
             "parameters": metrics["parameters"],
             "steps": metrics["max_steps"],
-            "training_tokens_per_second": metrics["training_tokens_per_second"],
+            "training_tokens_per_second_excluding_validation": (
+                metrics["training_tokens_per_second_excluding_validation"]
+            ),
+            "wall_tokens_per_second_including_validation": (
+                metrics["wall_tokens_per_second_including_validation"]
+            ),
             "generated_continuation": generated,
             "note": "Smoke test validates plumbing only, not generation quality.",
         }
