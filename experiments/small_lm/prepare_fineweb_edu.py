@@ -19,6 +19,7 @@ from typing import Iterable, Any
 DATASET_ID = "HuggingFaceFW/fineweb-edu"
 DATASET_CONFIG = "sample-10BT"
 DATASET_CARD = "https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu"
+DEFAULT_DATASET_REVISION = "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
 
 
 def _clean_text(value: object) -> str:
@@ -44,7 +45,7 @@ def prepare_records(
     target_words: int = 100_000_000,
     min_score: float = 3.0,
     min_characters: int = 200,
-    revision: str = "main",
+    revision: str = DEFAULT_DATASET_REVISION,
 ) -> dict[str, Any]:
     """Prepare a deterministic document-level split from streamed records."""
     if target_words < 1:
@@ -173,6 +174,7 @@ def prepare_records(
             }
             for name in ("train", "validation", "test")
         },
+        "split_strategy": "hash",
         "split_method": "stable SHA-256 of normalized full document; 90/5/5 buckets",
         "deduplication": "exact normalized-text SHA-256 using a temporary SQLite index",
         "notes": [
@@ -195,7 +197,7 @@ def main() -> None:
     parser.add_argument("--target-words", type=int, default=100_000_000)
     parser.add_argument("--min-score", type=float, default=3.0)
     parser.add_argument("--min-characters", type=int, default=200)
-    parser.add_argument("--revision", default="main")
+    parser.add_argument("--revision", default=DEFAULT_DATASET_REVISION)
     args = parser.parse_args()
 
     try:
