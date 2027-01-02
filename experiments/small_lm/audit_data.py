@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import statistics
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterator
@@ -35,7 +36,7 @@ def _iter_records(path: Path) -> Iterator[dict[str, str]]:
             document_id = record.get("document_id")
             source = record.get("source")
             text = record.get("text")
-            if not all(isinstance(value, str) and value for value in (
+            if not all(isinstance(value, str) and value.strip() for value in (
                 document_id, source, text
             )):
                 raise ValueError(
@@ -146,10 +147,10 @@ def audit_dataset(
             "characters": character_count,
             "min_document_words": word_lengths[0] if word_lengths else 0,
             "median_document_words": (
-                word_lengths[len(word_lengths) // 2] if word_lengths else 0
+                statistics.median(word_lengths) if word_lengths else 0
             ),
             "max_document_words": word_lengths[-1] if word_lengths else 0,
-            "duplicate_document_ids_within_or_before_split": duplicate_ids_here,
+            "duplicate_document_id_records": duplicate_ids_here,
             "duplicate_normalized_text_records": duplicate_text_here,
             "cross_split_duplicate_text_records": cross_split_duplicates_here,
             "source_stats": dict(sorted(source_stats.items())),
@@ -168,8 +169,8 @@ def audit_dataset(
     report["duplicate_normalized_text_records"] = duplicate_text_total
     report["cross_split_duplicate_text_records"] = cross_split_duplicate_total
     if report["duplicate_document_ids"]:
-        report["issues"].append("Duplicate document IDs appear across split files.")
-    if cross_split_duplicates:
+        report["issues"].append("Duplicate document IDs appear in the prepared dataset.")
+    if cross_split_duplicate_total:
         report["issues"].append("Exact normalized text appears in more than one split.")
     if (
         report["manifest_split_strategy"] == "source"
