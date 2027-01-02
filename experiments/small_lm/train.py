@@ -133,8 +133,13 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         raise ModuleNotFoundError(
             "The tokenizers package is required. Install experiments/small_lm/requirements.txt."
         ) from _TOKENIZERS_IMPORT_ERROR
-    if args.max_steps <= 0 or args.batch_size <= 0 or args.threads <= 0:
-        raise ValueError("max_steps, batch_size, and threads must be positive")
+    if (
+        args.max_steps <= 0 or args.batch_size <= 0 or args.threads <= 0
+        or args.eval_interval <= 0 or args.eval_batches <= 0
+    ):
+        raise ValueError(
+            "max_steps, batch_size, threads, eval_interval, and eval_batches must be positive"
+        )
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -186,7 +191,7 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
     history: list[dict[str, float | int | None]] = []
     tokens_seen = 0
     started = time.perf_counter()
-    last_eval_loss = None
+    last_validation_subset_loss = None
 
     for step in range(1, args.max_steps + 1):
         try:
@@ -215,20 +220,20 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
             step == 1 or step % args.eval_interval == 0 or step == args.max_steps
         )
         if should_evaluate:
-            last_eval_loss = _evaluate(
+            last_validation_subset_loss = _evaluate(
                 model, validation_data, args.batch_size, pad_id, args.eval_batches
             )
             history.append({
                 "step": step,
                 "train_loss": float(loss.item()),
-                "validation_loss": last_eval_loss,
+                "validation_subset_loss": last_validation_subset_loss,
                 "tokens_seen": tokens_seen,
             })
             elapsed = max(time.perf_counter() - started, 1e-9)
             print(
                 f"step {step:>5}/{args.max_steps} "
                 f"train_loss={loss.item():.4f} "
-                f"validation_loss={last_eval_loss if last_eval_loss is not None else 'n/a'} "
+                f"validation_subset_loss={last_validation_subset_loss if last_validation_subset_loss is not None else 'n/a'} "
                 f"tokens_per_second={tokens_seen / elapsed:.1f}",
                 flush=True,
             )
@@ -252,11 +257,12 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
         "tokens_seen": tokens_seen,
         "elapsed_seconds": round(elapsed, 3),
         "training_tokens_per_second": round(tokens_seen / elapsed, 2),
-        "last_validation_loss": last_eval_loss,
-        "approximate_perplexity": (
-            round(math.exp(last_eval_loss), 4)
-            if last_eval_loss is not None and last_eval_loss < 20 else None
+        "last_validation_subset_loss": last_validation_subset_loss,
+        "approximate_validation_subset_perplexity": (
+            round(math.exp(last_validation_subset_loss), 4)
+            if last_validation_subset_loss is not None and last_validation_subset_loss < 20 else None
         ),
+        "validation_batches_sampled_per_check": args.eval_batches,
         "process_rss_megabytes_after_training": _memory_megabytes(),
         "history": history,
         "notes": "Smoke/benchmark metrics only; no human-rated language quality is implied.",
