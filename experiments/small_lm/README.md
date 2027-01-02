@@ -72,10 +72,10 @@ This is a broad English pretraining corpus, not a curated assistant-response dat
 For the first training run, use the sequential split. It holds out contiguous tails from each source file for validation and test rather than randomly mixing neighboring lines across all partitions:
 
 ~~~powershell
-python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --split-strategy sequential --output data\processed\babylm
+python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --min-characters 1 --split-strategy sequential --output data\processed\babylm
 ~~~
 
-The `line` option treats each non-empty physical line as one record. The audit found 1,104,106 non-empty records, ranging from an average of about 5 words per line in CHILDES and OpenSubtitles to about 43 in Gutenberg. Sequential splitting retains the original order within each source and assigns the final contiguous portions to validation and test. This reduces leakage from adjacent lines, although it cannot guarantee that original long-form documents or conversations do not span separated source records.
+The `line` option treats each non-empty physical line as one record. Use `--min-characters 1` so valid one-character utterances such as “I” and “a” are retained instead of being dropped by the default threshold. The audit found 1,104,106 non-empty records, ranging from an average of about 5 words per line in CHILDES and OpenSubtitles to about 43 in Gutenberg. Sequential splitting retains the original order within each source and assigns the final contiguous portions to validation and test. This reduces leakage from adjacent lines, although it cannot guarantee that original long-form documents or conversations do not span separated source records.
 
 Also create a whole-source-file holdout as a separate cross-domain diagnostic:
 
