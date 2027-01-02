@@ -89,10 +89,18 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--min-new-tokens", type=int, default=0)
+    parser.add_argument(
+        "--chat", action="store_true",
+        help="Format the prompt as a user turn and begin an assistant turn.",
+    )
     args = parser.parse_args()
     model, tokenizer, special = load_model(args.checkpoint, args.tokenizer)
+    prompt = (
+        f"<|user|>\\n{args.prompt}\\n<|assistant|>\\n"
+        if args.chat else args.prompt
+    )
     print(generate_text(
-        model, tokenizer, special, args.prompt,
+        model, tokenizer, special, prompt,
         args.max_new_tokens, args.temperature, args.top_k, args.min_new_tokens,
     ))
 
