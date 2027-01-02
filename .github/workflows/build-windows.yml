@@ -8,6 +8,7 @@ on:
       - ".github/workflows/small-lm-smoke.yml"
       - "experiments/**"
       - "test_small_lm.py"
+      - "test_babylm_sources.py"
       - "SMALL_LANGUAGE_MODEL_RESEARCH.md"
       - ".gitignore"
   pull_request:
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/small-lm-smoke.yml"
       - "experiments/**"
       - "test_small_lm.py"
+      - "test_babylm_sources.py"
       - "SMALL_LANGUAGE_MODEL_RESEARCH.md"
       - ".gitignore"
   workflow_dispatch:

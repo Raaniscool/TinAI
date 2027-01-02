@@ -42,12 +42,33 @@ This is the preferred first external corpus to audit. The official [2026 dataset
 | `switchboard.train.txt` | 24,791 | Telephone conversation |
 | **Total** | **10,000,000** | |
 
-**Important unit discrepancy:** the Hugging Face dataset card calls its total 10 million *tokens*, while the [BabyLM 2026 guidelines](https://babylm.github.io/guidelines.html) describe Strict-Small as a 10-million-*word* budget. Words and tokens are not interchangeable. Record the dataset-card figures as published metadata, count TinAI's own whitespace words, and count BPE tokens with the tokenizer actually used## 3. Prepare train, validation, and test splits
+**Important unit discrepancy:** the Hugging Face dataset card calls its total 10 million *tokens*, while the [BabyLM 2026 guidelines](https://babylm.github.io/guidelines.html) describe Strict-Small as a 10-million-*word* budget. Words and tokens are not interchangeable. Record the dataset-card figures as published metadata, count TinAI's own whitespace words, and count BPE tokens with the tokenizer actually used by the experiment. Do not claim official track-budget compliance from the card's total alone.
+
+The dataset card is labelled MIT and describes a pretraining-data decontamination process. Keep the card and source provenance with the experiment. The single top-level license label is not a substitute for reviewing component-source terms before public redistribution. Do not commit or bundle the raw corpus files in TinAI releases.
+
+Install the Hugging Face CLI if it is not already installed, then download the dataset to a local folder:
+
+~~~powershell
+python -m pip install -U huggingface_hub
+hf download BabyLM-community/BabyLM-2026-Strict-Small --repo-type dataset --local-dir data\raw\BabyLM-2026-Strict-Small
+~~~
+
+Before preparing splits, hash and inspect the downloaded source snapshot:
+
+~~~powershell
+python -m experiments.small_lm.audit_babylm_sources data\raw\BabyLM-2026-Strict-Small --revision main --output runs\babylm-source-audit.json
+~~~
+
+The report records the six expected filenames, SHA-256 hashes, file sizes, UTF-8 validity, line counts, approximate whitespace-word counts, and line-length statistics. It does not print source text or modify the files. `--revision main` records a moving branch name, not an immutable snapshot; use the exact Hugging Face commit SHA with both the download command's `--revision` option and this audit command whenever that SHA is available. The hashes then identify the exact files that were inspected.
+
+This is a broad English pretraining corpus, not a curated assistant-response dataset. Spoken transcripts may contain disfluencies, interrupted turns, repetitions, and incomplete utterances. The source audit reports line lengths but does not prove that every non-empty line is an independent original document. Open samples from each source before treating line boundaries as document boundaries for training.
+
+## 3. Prepare train, validation, and test splits
 
 For the first training run, use a deterministic document-level split so every source domain appears in all three partitions:
 
 ~~~powershell
-python -m experiments.small_lm.data data\\raw\\BabyLM-2026-Strict-Small --document-mode line --split-strategy document --output data\\processed\\babylm
+python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --split-strategy document --output data\processed\babylm
 ~~~
 
 The `line` option means TinAI treats each non-empty physical line as one document. That is a processing assumption, not a guarantee that each line is an independent original book, article, or conversation. Inspect source samples first. This split avoids placing an identical line in multiple partitions because exact normalized duplicate lines are removed before splitting, but it does not prevent near-duplicate or adjacent passages from the same original work crossing partitions.
@@ -55,32 +76,12 @@ The `line` option means TinAI treats each non-empty physical line as one documen
 Also create a whole-source-file holdout as a separate cross-domain diagnostic:
 
 ~~~powershell
-python -m experiments.small_lm.data data\\raw\\BabyLM-2026-Strict-Small --document-mode line --split-strategy source --output data\\processed\\babylm-source-holdout
+python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --split-strategy source --output data\processed\babylm-source-holdout
 ~~~
 
 With the current six filenames and seed 17, source mode assigns BNC Spoken, CHILDES, Gutenberg, and Switchboard to training; OpenSubtitles to validation; and Simple Wikipedia to test. Based on the dataset card's reported counts, that is 6,185,686 reported tokens for training (61.9%), 2,282,877 for validation (22.8%), and 1,531,437 for test (15.3%). Those are dataset-card counts, not TinAI BPE counts. Source holdout deliberately tests transfer to unseen domains, but it gives the model less training text and makes validation/test each represent only one domain. It must not replace the mixed-source document split as the sole evaluation.
 
 Compare both split conditions separately. Never combine their validation losses or scores into one number. The source-level split is an out-of-domain diagnostic; the document-level split is an in-domain held-out diagnostic.
-
-ine counts, approximate whitespace-word counts, and line-length statistics. It does not print source text or modify the files. `--revision main` records a moving branch name, not an immutable snapshot; use the exact Hugging Face commit SHA with both the download command's `--revision` option and this audit command whenever that SHA is available. The hashes then identify the exact files that were inspected.
-
-This is a broad English pretraining corpus, not a curated assistant-response dataset. Spoken transcripts may contain disfluencies, interrupted turns, repetitions, and incomplete utterances. The source audit reports line lengths but does not prove that every non-empty line is an independent original document. Open samples from each source before treating line boundaries as document boundaries for training.
-
-## 3. Prepare train, validation, and test splits
-
-For the BabyLM text files, each non-empty source line is treated as one document. The ordinary document split keeps lines from each file in all three splits:
-
-~~~powershell
-python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --output data\processed\babylm
-~~~
-
-For a stricter test of generalization to unseen source files, hold out entire files instead:
-
-~~~powershell
-python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --split-strategy source --output data\processed\babylm-source-holdout
-~~~
-
-Source-level splitting requires at least three distinct .txt files. With six source files, the deterministic 90/5/5 target produces four training sources, one validation source, and one test source. The token or word counts will not follow those percentages exactly because the source files differ in size. Treat this as a separate cross-source evaluation condition, not as the same split used in a within-source comparison.
 
 For a directory containing one book per .txt file, use file mode so each entire book stays in exactly one split:
 
