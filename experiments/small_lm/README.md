@@ -45,11 +45,19 @@ The corpus contains dialogue-like material, but it is not a curated assistant-re
 
 ## 3. Prepare train, validation, and test splits
 
-For the BabyLM text files, each non-empty source line is treated as one document:
+For the BabyLM text files, each non-empty source line is treated as one document. The ordinary document split keeps lines from each file in all three splits:
 
 ~~~powershell
 python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --output data\processed\babylm
 ~~~
+
+For a stricter test of generalization to unseen source files, hold out entire files instead:
+
+~~~powershell
+python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --split-strategy source --output data\processed\babylm-source-holdout
+~~~
+
+Source-level splitting requires at least three distinct .txt files. With six source files, the deterministic 90/5/5 target produces four training sources, one validation source, and one test source. The token or word counts will not follow those percentages exactly because the source files differ in size. Treat this as a separate cross-source evaluation condition, not as the same split used in a within-source comparison.
 
 For a directory containing one book per .txt file, use file mode so each entire book stays in exactly one split:
 
@@ -91,11 +99,19 @@ python -m experiments.small_lm.train --train data\processed\babylm\train.jsonl -
 
 This is a pipeline and speed smoke test, not enough training to judge language quality. Check runs/cpu-smoke/metrics.json for:
 - parameter count and model settings;
-- elapsed training time and training tokens per second;
-- validation loss;
+- training tokens per second excluding validation, plus wall-clock tokens per second including validation;
+- sampled validation loss;
 - process resident-memory snapshot after training when psutil is available.
 
 The memory field is a post-training resident-memory snapshot, not a measured peak. Do not describe it as peak RAM use.
+
+The CI workflow also runs a synthetic-token microbenchmark on the full 691,712-parameter configuration:
+
+~~~powershell
+python -m experiments.small_lm.cpu_benchmark --steps 10 --warmup-steps 2 --batch-size 2 --sequence-length 256 --threads 2 --output runs\cpu-benchmark.json
+~~~
+
+This measures model compute only. It uses random token IDs and excludes text loading, tokenization, and corpus iteration. It is useful for a first CPU hardware comparison but is not a language-quality test or a full-run time prediction. The GitHub Actions benchmark artifact reflects the hosted Windows runner, not your own computer.
 
 If the smoke test is stable, try the full initial model settings:
 
