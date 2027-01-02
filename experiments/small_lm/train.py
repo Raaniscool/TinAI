@@ -14,16 +14,22 @@ try:
     import torch
     from torch import nn
     from torch.utils.data import DataLoader, Dataset
-    from tokenizers import Tokenizer
 except ImportError as exc:
     torch = None
     nn = None
     DataLoader = None
     Dataset = object
-    Tokenizer = None
-    _ML_IMPORT_ERROR = exc
+    _TORCH_IMPORT_ERROR = exc
 else:
-    _ML_IMPORT_ERROR = None
+    _TORCH_IMPORT_ERROR = None
+
+try:
+    from tokenizers import Tokenizer
+except ImportError as exc:
+    Tokenizer = None
+    _TOKENIZERS_IMPORT_ERROR = exc
+else:
+    _TOKENIZERS_IMPORT_ERROR = None
 
 from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count
 
@@ -118,11 +124,15 @@ def _evaluate(model, dataset, batch_size: int, pad_id: int, max_batches: int) ->
 
 
 def train_model(args: argparse.Namespace) -> dict[str, Any]:
-    if torch is None or Tokenizer is None:
+    if torch is None:
         raise ModuleNotFoundError(
-            "Install the optional CPU ML packages with "
+            "PyTorch is required. Install the optional CPU ML packages with "
             "'python -m pip install -r experiments/small_lm/requirements.txt'."
-        ) from _ML_IMPORT_ERROR
+        ) from _TORCH_IMPORT_ERROR
+    if Tokenizer is None:
+        raise ModuleNotFoundError(
+            "The tokenizers package is required. Install experiments/small_lm/requirements.txt."
+        ) from _TOKENIZERS_IMPORT_ERROR
     if args.max_steps <= 0 or args.batch_size <= 0 or args.threads <= 0:
         raise ValueError("max_steps, batch_size, and threads must be positive")
 
