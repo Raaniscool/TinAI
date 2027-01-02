@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-import math
 
 try:
     import torch
@@ -144,13 +143,23 @@ if torch is not None:
             temperature: float = 0.8,
             top_k: int | None = 40,
             eos_token_id: int | None = None,
+            forbidden_token_ids: list[int] | None = None,
         ):
             if temperature <= 0:
                 raise ValueError("temperature must be greater than zero")
+            if max_new_tokens < 0:
+                raise ValueError("max_new_tokens cannot be negative")
             self.eval()
             for _ in range(max_new_tokens):
                 context = input_ids[:, -self.config.block_size:]
                 logits = self(context)[:, -1, :] / temperature
+                if forbidden_token_ids:
+                    valid_forbidden = [
+                        token_id for token_id in forbidden_token_ids
+                        if 0 <= token_id < logits.size(-1)
+                    ]
+                    if valid_forbidden:
+                        logits[:, valid_forbidden] = float("-inf")
                 if top_k is not None:
                     count = min(max(1, int(top_k)), logits.size(-1))
                     cutoff = torch.topk(logits, count, dim=-1).values[:, -1, None]
