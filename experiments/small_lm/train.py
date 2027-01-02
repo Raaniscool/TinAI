@@ -1,0 +1,298 @@
+"""Train and benchmark the small causal LM on CPU."""
+from __future__ import annotations
+
+import argparse
+from array import array
+import json
+import math
+import random
+import time
+from pathlib import Path
+from typing import Any
+
+try:
+    import torch
+    from torch import nn
+    from torch.utils.data import DataLoader, Dataset
+    from tokenizers import Tokenizer
+except ImportError as exc:
+    torch = None
+    nn = None
+    DataLoader = None
+    Dataset = object
+    Tokenizer = None
+    _ML_IMPORT_ERROR = exc
+else:
+    _ML_IMPORT_ERROR = None
+
+from experiments.small_lm.model import ModelConfig, TinyGPT, parameter_count
+
+
+class DocumentBlockDataset(Dataset):
+    """Packed token blocks that never cross a source-document boundary."""
+
+    def __init__(
+        self,
+        jsonl_path: str | Path,
+        tokenizer,
+        sequence_length: int,
+        bos_token_id: int,
+        eos_token_id: int,
+        pad_token_id: int,
+        max_documents: int | None = None,
+    ) -> None:
+        if sequence_length < 2:
+            raise ValueError("sequence_length must be at least 2")
+        self.sequence_length = sequence_length
+        self.pad_token_id = pad_token_id
+        self.tokens = array("I")
+        self.blocks: list[tuple[int, int]] = []
+        documents = 0
+        path = Path(jsonl_path)
+        with path.open("r", encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                text = record.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError(f"Invalid text at {path}:{line_number}")
+                ids = [bos_token_id, *tokenizer.encode(text).ids, eos_token_id]
+                if len(ids) < 2:
+                    continue
+                base = len(self.tokens)
+                self.tokens.extend(ids)
+                for offset in range(0, len(ids) - 1, sequence_length):
+                    valid_length = min(sequence_length + 1, len(ids) - offset)
+                    if valid_length >= 2:
+                        self.blocks.append((base + offset, valid_length))
+                documents += 1
+                if max_documents is not None and documents >= max_documents:
+                    break
+        if not self.blocks:
+            raise ValueError(f"No usable token blocks found in {path}")
+
+    def __len__(self) -> int:
+        return len(self.blocks)
+
+    def __getitem__(self, index: int):
+        start, valid_length = self.blocks[index]
+        values = list(self.tokens[start:start + valid_length])
+        inputs = values[:-1]
+        targets = values[1:]
+        missing = self.sequence_length - len(inputs)
+        if missing > 0:
+            inputs.extend([self.pad_token_id] * missing)
+            targets.extend([self.pad_token_id] * missing)
+        return torch.tensor(inputs, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
+
+
+def _memory_megabytes() -> float | None:
+    try:
+        import psutil
+        return round(psutil.Process().memory_info().rss / (1024 * 1024), 2)
+    except Exception:
+        return None
+
+
+def _evaluate(model, dataset, batch_size: int, pad_id: int, max_batches: int) -> float | None:
+    if dataset is None:
+        return None
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
+    losses: list[float] = []
+    model.eval()
+    with torch.inference_mode():
+        for batch_index, (inputs, targets) in enumerate(loader):
+            if batch_index >= max_batches:
+                break
+            logits = model(inputs)
+            loss = nn.functional.cross_entropy(
+                logits.reshape(-1, logits.size(-1)),
+                targets.reshape(-1),
+                ignore_index=pad_id,
+            )
+            if torch.isfinite(loss):
+                losses.append(float(loss.item()))
+    model.train()
+    return sum(losses) / len(losses) if losses else None
+
+
+def train_model(args: argparse.Namespace) -> dict[str, Any]:
+    if torch is None or Tokenizer is None:
+        raise ModuleNotFoundError(
+            "Install the optional CPU ML packages with "
+            "'python -m pip install -r experiments/small_lm/requirements.txt'."
+        ) from _ML_IMPORT_ERROR
+    if args.max_steps <= 0 or args.batch_size <= 0 or args.threads <= 0:
+        raise ValueError("max_steps, batch_size, and threads must be positive")
+
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    torch.set_num_threads(args.threads)
+    device = torch.device("cpu")
+
+    tokenizer_path = Path(args.tokenizer)
+    tokenizer = Tokenizer.from_file(str(tokenizer_path))
+    tokenizer_config_path = tokenizer_path.with_name("tokenizer_config.json")
+    tokenizer_metadata = json.loads(tokenizer_config_path.read_text(encoding="utf-8"))
+    special = tokenizer_metadata["special_tokens"]
+    pad_id = int(special["[PAD]"])
+    bos_id = int(special["[BOS]"])
+    eos_id = int(special["[EOS]"])
+
+    train_data = DocumentBlockDataset(
+        args.train, tokenizer, args.sequence_length, bos_id, eos_id, pad_id,
+        args.limit_train_documents,
+    )
+    validation_data = DocumentBlockDataset(
+        args.validation, tokenizer, args.sequence_length, bos_id, eos_id, pad_id,
+        args.limit_validation_documents,
+    )
+    config = ModelConfig(
+        vocab_size=tokenizer.get_vocab_size(),
+        block_size=args.sequence_length,
+        n_layer=args.layers,
+        n_head=args.heads,
+        n_embd=args.width,
+        dropout=args.dropout,
+    )
+    model = TinyGPT(config).to(device)
+    count = parameter_count(model)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay
+    )
+    loader_generator = torch.Generator().manual_seed(args.seed)
+    loader = DataLoader(
+        train_data,
+        batch_size=args.batch_size,
+        shuffle=True,
+        drop_last=False,
+        num_workers=0,
+        generator=loader_generator,
+    )
+    iterator = iter(loader)
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    history: list[dict[str, float | int | None]] = []
+    tokens_seen = 0
+    started = time.perf_counter()
+    last_eval_loss = None
+
+    for step in range(1, args.max_steps + 1):
+        try:
+            inputs, targets = next(iterator)
+        except StopIteration:
+            iterator = iter(loader)
+            inputs, targets = next(iterator)
+        inputs, targets = inputs.to(device), targets.to(device)
+        model.train()
+        optimizer.zero_grad(set_to_none=True)
+        logits = model(inputs)
+        loss = nn.functional.cross_entropy(
+            logits.reshape(-1, logits.size(-1)),
+            targets.reshape(-1),
+            ignore_index=pad_id,
+        )
+        if not torch.isfinite(loss):
+            raise FloatingPointError(f"Non-finite training loss at step {step}")
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+        valid_tokens = int(targets.ne(pad_id).sum().item())
+        tokens_seen += valid_tokens
+
+        should_evaluate = (
+            step == 1 or step % args.eval_interval == 0 or step == args.max_steps
+        )
+        if should_evaluate:
+            last_eval_loss = _evaluate(
+                model, validation_data, args.batch_size, pad_id, args.eval_batches
+            )
+            history.append({
+                "step": step,
+                "train_loss": float(loss.item()),
+                "validation_loss": last_eval_loss,
+                "tokens_seen": tokens_seen,
+            })
+            elapsed = max(time.perf_counter() - started, 1e-9)
+            print(
+                f"step {step:>5}/{args.max_steps} "
+                f"train_loss={loss.item():.4f} "
+                f"validation_loss={last_eval_loss if last_eval_loss is not None else 'n/a'} "
+                f"tokens_per_second={tokens_seen / elapsed:.1f}",
+                flush=True,
+            )
+
+    elapsed = max(time.perf_counter() - started, 1e-9)
+    metrics = {
+        "format_version": 1,
+        "device": "cpu",
+        "seed": args.seed,
+        "parameters": count,
+        "model_config": config.to_dict(),
+        "train_blocks": len(train_data),
+        "validation_blocks": len(validation_data),
+        "batch_size": args.batch_size,
+        "max_steps": args.max_steps,
+        "sequence_length": args.sequence_length,
+        "threads": args.threads,
+        "learning_rate": args.learning_rate,
+        "weight_decay": args.weight_decay,
+        "dropout": args.dropout,
+        "tokens_seen": tokens_seen,
+        "elapsed_seconds": round(elapsed, 3),
+        "training_tokens_per_second": round(tokens_seen / elapsed, 2),
+        "last_validation_loss": last_eval_loss,
+        "approximate_perplexity": (
+            round(math.exp(last_eval_loss), 4)
+            if last_eval_loss is not None and last_eval_loss < 20 else None
+        ),
+        "process_rss_megabytes_after_training": _memory_megabytes(),
+        "history": history,
+        "notes": "Smoke/benchmark metrics only; no human-rated language quality is implied.",
+    }
+    checkpoint = {
+        "format_version": 1,
+        "model_config": config.to_dict(),
+        "state_dict": model.state_dict(),
+        "tokenizer_path": tokenizer_path.name,
+        "special_tokens": special,
+    }
+    torch.save(checkpoint, output_dir / "model.pt")
+    (output_dir / "metrics.json").write_text(
+        json.dumps(metrics, indent=2) + "\n", encoding="utf-8"
+    )
+    return metrics
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--train", default="data/processed/train.jsonl")
+    parser.add_argument("--validation", default="data/processed/validation.jsonl")
+    parser.add_argument("--tokenizer", default="artifacts/tokenizer.json")
+    parser.add_argument("--output-dir", default="runs/first")
+    parser.add_argument("--max-steps", type=int, default=1000)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--sequence-length", type=int, default=256)
+    parser.add_argument("--layers", type=int, default=2)
+    parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--width", type=int, default=128)
+    parser.add_argument("--dropout", type=float, default=0.05)
+    parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--weight-decay", type=float, default=0.1)
+    parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--eval-interval", type=int, default=50)
+    parser.add_argument("--eval-batches", type=int, default=20)
+    parser.add_argument("--limit-train-documents", type=int)
+    parser.add_argument("--limit-validation-documents", type=int)
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    print(json.dumps(train_model(args), indent=2))
+
+
+if __name__ == "__main__":
+    main()
