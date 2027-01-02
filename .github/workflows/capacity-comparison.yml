@@ -1,0 +1,265 @@
+name: TinAI Capacity Comparison
+
+on:
+  push:
+    branches:
+      - research/capacity-comparison-2027-01
+    paths:
+      - ".github/workflows/capacity-comparison.yml"
+      - "experiments/small_lm/**"
+      - "CAPACITY_EXPERIMENTS.md"
+      - "CAPACITY_EVALUATION_PROMPTS.md"
+      - "EVALUATION_PROMPTS.md"
+      - "test_capacity_evaluation.py"
+      - "test_small_lm.py"
+      - "test_babylm_sources.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tinai-capacity-comparison-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install data and CPU training dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+          python -m pip install --upgrade huggingface_hub
+
+      - name: Run data, model, chat, and comparison tests
+        shell: bash
+        run: |
+          python -m unittest test_small_lm test_babylm_sources test_oasst test_chat_train test_capacity_evaluation -v
+
+      - name: Download the pinned BabyLM source snapshot
+        shell: bash
+        run: |
+          hf download BabyLM-community/BabyLM-2026-Strict-Small \
+            --repo-type dataset \
+            --revision c92ab16b4f08858304b0815706065b3354d8fc0a \
+            --local-dir data/raw/BabyLM-2026-Strict-Small
+
+      - name: Prepare and audit source-preserving BabyLM splits
+        shell: bash
+        run: |
+          python -m experiments.small_lm.audit_babylm_sources \
+            data/raw/BabyLM-2026-Strict-Small \
+            --revision c92ab16b4f08858304b0815706065b3354d8fc0a \
+            --output data/processed/babylm-source-audit.json
+          python -m experiments.small_lm.data \
+            data/raw/BabyLM-2026-Strict-Small \
+            --document-mode line \
+            --min-characters 1 \
+            --split-strategy sequential \
+            --output data/processed/babylm
+
+      - name: Download pinned OASST1 English conversation source
+        shell: bash
+        run: |
+          hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz \
+            --repo-type dataset \
+            --revision fdf72ae0827c1cda404aff25b6603abec9e3399b \
+            --local-dir data/raw/oasst1
+
+      - name: Prepare tree-separated English chat examples
+        shell: bash
+        run: |
+          python -m experiments.small_lm.prepare_oasst \
+            data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz \
+            --output data/processed/oasst1 \
+            --max-context-messages 8
+
+      - name: Upload immutable prepared datasets for all variants
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-Capacity-Prepared-Data
+          path: |
+            data/processed/babylm/
+            data/processed/babylm-source-audit.json
+            data/processed/oasst1/
+          if-no-files-found: error
+          retention-days: 14
+
+  train:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - id: control
+            vocab_size: 2048
+            layers: 2
+            heads: 4
+            width: 128
+            context: 256
+            batch_size: 8
+          - id: A-vocabulary
+            vocab_size: 8192
+            layers: 2
+            heads: 4
+            width: 128
+            context: 256
+            batch_size: 8
+          - id: B-capacity
+            vocab_size: 2048
+            layers: 4
+            heads: 8
+            width: 256
+            context: 256
+            batch_size: 8
+          - id: C-combined
+            vocab_size: 8192
+            layers: 4
+            heads: 8
+            width: 256
+            context: 512
+            batch_size: 4
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU training dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+
+      - name: Download the shared prepared datasets
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-Capacity-Prepared-Data
+          path: data/processed
+
+      - name: Train tokenizer on BabyLM training data only
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train_tokenizer \
+            --training-jsonl data/processed/babylm/train.jsonl \
+            --output-dir artifacts/\${{ matrix.id }} \
+            --vocab-size \${{ matrix.vocab_size }}
+
+      - name: Audit tokenized train, validation, and test splits
+        shell: bash
+        run: |
+          python -m experiments.small_lm.audit_data \
+            data/processed/babylm \
+            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --output runs/\${{ matrix.id }}/dataset-audit.json
+
+      - name: Pretrain the variant with a matched token budget
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train \
+            --train data/processed/babylm/train.jsonl \
+            --validation data/processed/babylm/validation.jsonl \
+            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --output-dir runs/\${{ matrix.id }}/pretrain \
+            --sequence-length \${{ matrix.context }} \
+            --batch-size \${{ matrix.batch_size }} \
+            --layers \${{ matrix.layers }} \
+            --heads \${{ matrix.heads }} \
+            --width \${{ matrix.width }} \
+            --max-steps 1500 \
+            --eval-interval 250 \
+            --eval-batches 20 \
+            --threads 2 \
+            --seed 17
+
+      - name: Fine-tune the variant on the same reviewed chat split
+        shell: bash
+        run: |
+          python -m experiments.small_lm.train_chat \
+            --train data/processed/oasst1/train.jsonl \
+            --validation data/processed/oasst1/validation.jsonl \
+            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --init-checkpoint runs/\${{ matrix.id }}/pretrain/model.pt \
+            --output-dir runs/\${{ matrix.id }}/chat \
+            --sequence-length \${{ matrix.context }} \
+            --batch-size \${{ matrix.batch_size }} \
+            --max-steps 1500 \
+            --eval-interval 250 \
+            --eval-batches 20 \
+            --threads 2 \
+            --seed 17
+
+      - name: Evaluate the original development prompts
+        shell: bash
+        run: |
+          python -m experiments.small_lm.evaluate \
+            --prompts EVALUATION_PROMPTS.md \
+            --checkpoint runs/\${{ matrix.id }}/chat/model.pt \
+            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --output runs/\${{ matrix.id }}/chat/development-evaluation.json \
+            --seed 17 \
+            --min-new-tokens 12 \
+            --chat-format
+
+      - name: Evaluate the separate held-out capacity prompts
+        shell: bash
+        run: |
+          python -m experiments.small_lm.evaluate \
+            --prompts CAPACITY_EVALUATION_PROMPTS.md \
+            --checkpoint runs/\${{ matrix.id }}/chat/model.pt \
+            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --output runs/\${{ matrix.id }}/chat/capacity-evaluation.json \
+            --seed 17 \
+            --min-new-tokens 12 \
+            --chat-format
+
+      - name: Evaluate assistant-token loss on untouched OASST1 test trees
+        shell: bash
+        run: |
+          python -m experiments.small_lm.evaluate_test \
+            --checkpoint runs/\${{ matrix.id }}/chat/model.pt \
+            --tokenizer artifacts/\${{ matrix.id }}/tokenizer.json \
+            --test data/processed/oasst1/test.jsonl \
+            --output runs/\${{ matrix.id }}/chat/heldout-test-metrics.json \
+            --batch-size \${{ matrix.batch_size }} \
+            --threads 2
+
+      - name: Upload complete experiment records and checkpoints
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-Capacity-\${{ matrix.id }}
+          path: |
+            runs/\${{ matrix.id }}/dataset-audit.json
+            runs/\${{ matrix.id }}/pretrain/model.pt
+            runs/\${{ matrix.id }}/pretrain/metrics.json
+            runs/\${{ matrix.id }}/chat/model.pt
+            runs/\${{ matrix.id }}/chat/metrics.json
+            runs/\${{ matrix.id }}/chat/development-evaluation.json
+            runs/\${{ matrix.id }}/chat/capacity-evaluation.json
+            runs/\${{ matrix.id }}/chat/heldout-test-metrics.json
+            artifacts/\${{ matrix.id }}/tokenizer.json
+            artifacts/\${{ matrix.id }}/tokenizer_config.json
+          if-no-files-found: error
+          retention-days: 30
