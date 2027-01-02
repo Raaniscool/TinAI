@@ -51,11 +51,13 @@ For the BabyLM text files, each non-empty source line is treated as one document
 python -m experiments.small_lm.data data\raw\BabyLM-2026-Strict-Small --document-mode line --output data\processed\babylm
 ~~~
 
-For a directory containing one book per .txt file, paragraph mode is usually a better initial unit:
+For a directory containing one book per .txt file, use file mode so each entire book stays in exactly one split:
 
 ~~~powershell
-python -m experiments.small_lm.data path\to\book_texts --document-mode paragraph --output data\processed\books
+python -m experiments.small_lm.data path\to\book_texts --document-mode file --output data\processed\books
 ~~~
+
+This produces a stricter book-level holdout. Paragraph mode is useful for very large single documents, but paragraphs from the same source book can then appear in different splits.
 
 The preparation step:
 - preserves document text and source filenames;
@@ -65,7 +67,7 @@ The preparation step:
 - assigns whole documents to one split;
 - writes JSONL files and a manifest with document counts and approximate word counts.
 
-Near-duplicate detection is not implemented yet. When paragraph mode is used on a single book file, paragraphs from that book can occur in different splits. For a stricter book-level holdout, put each book in its own file and add a source-grouped split mode before drawing conclusions. Do not call a paragraph-level split a fully independent book-level test.
+Near-duplicate detection is not implemented yet. File mode is the recommended setting when there is one book per file. Paragraph mode can split passages from the same book across train and evaluation, so do not call that a fully independent book-level test.
 
 The preparation command fails rather than silently continuing when it cannot form all three splits.
 
