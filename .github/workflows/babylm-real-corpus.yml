@@ -7,8 +7,13 @@ on:
     paths:
       - ".github/workflows/babylm-real-corpus.yml"
       - "experiments/small_lm/generate.py"
+      - "experiments/small_lm/evaluate.py"
+      - "experiments/small_lm/prepare_oasst.py"
+      - "experiments/small_lm/train_chat.py"
       - "experiments/small_lm/smoke_test.py"
       - "test_small_lm.py"
+      - "test_oasst.py"
+      - "test_chat_train.py"
   workflow_dispatch:
 
 permissions:
@@ -38,8 +43,8 @@ jobs:
           python -m pip install -r experiments/small_lm/requirements.txt
           python -m pip install --upgrade huggingface_hub
 
-      - name: Run the verified data and model tests
-        run: python -m unittest test_small_lm test_babylm_sources -v
+      - name: Run the verified data, model, and chat tests
+        run: python -m unittest test_small_lm test_babylm_sources test_oasst test_chat_train -v
 
       - name: Download the pinned BabyLM source snapshot
         shell: bash
@@ -66,6 +71,22 @@ jobs:
             --min-characters 1 \
             --split-strategy sequential \
             --output data/processed/babylm
+
+      - name: Download pinned OASST1 English conversation source
+        shell: bash
+        run: |
+          hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz \\
+            --repo-type dataset \\
+            --revision fdf72ae0827c1cda404aff25b6603abec9e3399b \\
+            --local-dir data/raw/oasst1
+
+      - name: Prepare reviewed English conversations with tree-level splits
+        shell: bash
+        run: |
+          python -m experiments.small_lm.prepare_oasst \\
+            data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz \\
+            --output data/processed/oasst1 \\
+            --max-context-messages 8
 
       - name: Train the BPE tokenizer from training data only
         shell: bash
