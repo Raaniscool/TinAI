@@ -1,6 +1,12 @@
 name: Prepare TinAI 100M-word FineWeb-Edu corpus
 
 on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - ".github/workflows/prepare-fineweb-corpus.yml"
+      - "experiments/small_lm/prepare_fineweb_edu.py"
   workflow_dispatch:
     inputs:
       target_words:
@@ -29,7 +35,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install corpus preparation dependencies
         run: |
@@ -37,13 +42,21 @@ jobs:
           python -m pip install "datasets>=3.3,<5"
 
       - name: Stream and prepare FineWeb-Edu
+        env:
+          TARGET_WORDS: ${{ github.event.inputs.target_words || '100000000' }}
+          MINIMUM_SCORE: ${{ github.event.inputs.minimum_score || '3.0' }}
         run: |
           python -m experiments.small_lm.prepare_fineweb_edu \
             --output data/processed/fineweb-edu \
-            --target-words "${{ inputs.target_words }}" \
-            --min-score "${{ inputs.minimum_score }}"
+            --target-words "$TARGET_WORDS" \
+            --min-score "$MINIMUM_SCORE"
 
-      - name: Upload prepared corpus and manifest
+      - name: Audit prepared corpus
+        run: |
+          python -m experiments.small_lm.audit_data data/processed/fineweb-edu \
+            --output data/processed/fineweb-edu/audit.json
+
+      - name: Upload prepared corpus and audit
         uses: actions/upload-artifact@v4
         with:
           name: TinAI-FineWeb-Edu-Corpus
@@ -52,5 +65,6 @@ jobs:
             data/processed/fineweb-edu/validation.jsonl
             data/processed/fineweb-edu/test.jsonl
             data/processed/fineweb-edu/dataset_manifest.json
+            data/processed/fineweb-edu/audit.json
           if-no-files-found: error
           retention-days: 14
