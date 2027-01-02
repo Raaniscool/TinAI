@@ -15,8 +15,8 @@ from collections import Counter
 from pathlib import Path
 
 ROLE_MAP = {"prompter": "user", "assistant": "assistant"}
-MARKER_RE = re.compile(r"<\\|")
-WHITESPACE_RE = re.compile(r"\\s+")
+MARKER_RE = re.compile(r"<\|")
+WHITESPACE_RE = re.compile(r"\s+")
 
 
 def _clean_text(value: object) -> str:
@@ -122,7 +122,7 @@ def _render(path: list[dict[str, object]]) -> str:
     chunks = []
     for item in path:
         role = ROLE_MAP[str(item["role"])]
-        chunks.append(f"<|{role}|>\\n{_clean_text(item.get('text'))}\\n")
+        chunks.append(f"<|{role}|>\n{_clean_text(item.get('text'))}\n")
     chunks.append("<|end|>")
     return "".join(chunks)
 
@@ -177,9 +177,9 @@ def prepare_oasst(
     for split_name, records in splits.items():
         records.sort(key=lambda item: item["document_id"])
         target = destination / f"{split_name}.jsonl"
-        with target.open("w", encoding="utf-8", newline="\\n") as handle:
+        with target.open("w", encoding="utf-8", newline="\n") as handle:
             for record in records:
-                handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     tree_membership: dict[str, set[str]] = {}
     for split_name, records in splits.items():
@@ -215,7 +215,7 @@ def prepare_oasst(
         ],
     }
     (destination / "dataset_manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n",
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     return manifest
