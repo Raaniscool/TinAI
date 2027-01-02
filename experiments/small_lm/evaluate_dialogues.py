@@ -53,6 +53,21 @@ def clean_response(response: str) -> str:
     return response.strip()
 
 
+
+
+def context_window_diagnostics(prompt: str, tokenizer, block_size: int) -> dict[str, int | bool]:
+    """Report how much of the rendered history the model can actually see."""
+    if block_size <= 0:
+        raise ValueError("block_size must be positive")
+    prompt_tokens = 1 + len(tokenizer.encode(prompt).ids)  # Include the BOS token.
+    dropped = max(0, prompt_tokens - block_size)
+    return {
+        "prompt_tokens": prompt_tokens,
+        "window_tokens": block_size,
+        "prompt_tokens_dropped_from_left": dropped,
+        "truncated": dropped > 0,
+    }
+
 def evaluate_dialogues(
     dialogues_path: str | Path,
     checkpoint_path: str | Path,
@@ -77,6 +92,7 @@ def evaluate_dialogues(
             prompt = render_history(history, turn["user"])
             turn_seed = (seed + dialogue_index * 1_000_003 + turn_index * 97_409) % (2**63 - 1)
             torch.manual_seed(turn_seed)
+            context_info = context_window_diagnostics(prompt, tokenizer, model.config.block_size)
             started = time.perf_counter()
             response = generate_text(
                 model, tokenizer, special, prompt,
@@ -88,6 +104,7 @@ def evaluate_dialogues(
                 "user": turn["user"],
                 "assistant": response,
                 "checks": turn["checks"],
+                "context": context_info,
                 "generation_seed": turn_seed,
                 "elapsed_seconds": round(time.perf_counter() - started, 6),
                 "human_scores": None,
@@ -113,6 +130,10 @@ def evaluate_dialogues(
         },
         "dialogue_count": len(results),
         "turn_count": sum(len(item["turns"]) for item in results),
+        "model_context_window_tokens": int(model.config.block_size),
+        "turns_with_prompt_truncation": sum(
+            1 for item in results for turn in item["turns"] if turn["context"]["truncated"]
+        ),
         "elapsed_seconds": round(time.perf_counter() - started_all, 3),
         "results": results,
         "warning": "This report contains exact generations only. Human continuity, relevance, factuality, and instruction-following scores have not been assigned.",
