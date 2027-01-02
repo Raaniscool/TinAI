@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from experiments.small_lm.evaluate_dialogues import read_dialogues, render_history, clean_response
+from experiments.small_lm.evaluate_dialogues import (
+    read_dialogues, render_history, clean_response, context_window_diagnostics,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -26,6 +28,33 @@ class MultiTurnEvaluationTests(unittest.TestCase):
     def test_clean_response_stops_at_next_role_marker(self):
         self.assertEqual(clean_response("Answer here\n<|user|>\nextra"), "Answer here")
         self.assertEqual(clean_response("Answer here"), "Answer here")
+
+
+    def test_context_diagnostics_flags_left_truncation(self):
+        class Encoded:
+            ids = list(range(8))
+
+        class StubTokenizer:
+            def encode(self, _text):
+                return Encoded()
+
+        result = context_window_diagnostics("some prompt", StubTokenizer(), block_size=5)
+        self.assertEqual(result["prompt_tokens"], 9)  # Eight prompt tokens plus BOS.
+        self.assertEqual(result["window_tokens"], 5)
+        self.assertEqual(result["prompt_tokens_dropped_from_left"], 4)
+        self.assertTrue(result["truncated"])
+
+    def test_context_diagnostics_keeps_short_prompt(self):
+        class Encoded:
+            ids = [1, 2, 3]
+
+        class StubTokenizer:
+            def encode(self, _text):
+                return Encoded()
+
+        result = context_window_diagnostics("short", StubTokenizer(), block_size=8)
+        self.assertEqual(result["prompt_tokens_dropped_from_left"], 0)
+        self.assertFalse(result["truncated"])
 
     def test_duplicate_dialogue_ids_are_rejected(self):
         payload = {"format_version": 1, "dialogues": [
