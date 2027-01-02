@@ -7,12 +7,16 @@ on:
     paths:
       - ".github/workflows/oasst-data-prep.yml"
       - "experiments/small_lm/prepare_oasst.py"
+      - "experiments/small_lm/train_chat.py"
       - "test_oasst.py"
+      - "test_chat_train.py"
   pull_request:
     paths:
       - ".github/workflows/oasst-data-prep.yml"
       - "experiments/small_lm/prepare_oasst.py"
+      - "experiments/small_lm/train_chat.py"
       - "test_oasst.py"
+      - "test_chat_train.py"
   workflow_dispatch:
 
 permissions:
@@ -35,8 +39,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Test OASST conversation preparation
-        run: python -m unittest test_oasst -v
+      - name: Test OASST preparation and assistant-only training
+        run: python -m unittest test_oasst test_chat_train -v
 
       - name: Install Hugging Face download client
         run: |
