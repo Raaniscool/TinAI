@@ -21,7 +21,7 @@ class FakeEncoding:
 class FakeTokenizer:
     def encode(self, text):
         # Deterministic test-only mapping, not a production tokenizer.
-        return FakeEncoding([10 + (ord(char) % 20) for char in text.split()[:8]])
+        return FakeEncoding([10 + (ord(word[0]) % 20) for word in text.split()[:8]])
 
 
 class DataPreparationTests(unittest.TestCase):
@@ -126,8 +126,8 @@ class ModelAndDatasetTests(unittest.TestCase):
             self.assertEqual(len(dataset), 2)
             _, target_a = dataset[0]
             _, target_b = dataset[1]
-            self.assertEqual(int(target_a[2]), 2)
-            self.assertEqual(int(target_b[2]), 2)
+            self.assertEqual(int(target_a[1]), 2)
+            self.assertEqual(int(target_b[1]), 2)
 
 
 if __name__ == "__main__":
