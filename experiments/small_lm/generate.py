@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 
 import json
+import sys
 
 try:
     import torch
@@ -74,6 +75,8 @@ def generate_text(
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prompt")
     parser.add_argument("--checkpoint", default="runs/first/model.pt")
