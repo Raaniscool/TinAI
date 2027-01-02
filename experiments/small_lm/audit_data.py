@@ -22,7 +22,7 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _iter_records(path: Path) -> Iterator[dict[str, str]]:
+def _iter_records(path: Path) -> Iterator[dict[str, Any]]:
     with path.open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, start=1):
             if not line.strip():
@@ -42,10 +42,18 @@ def _iter_records(path: Path) -> Iterator[dict[str, str]]:
                 raise ValueError(
                     f"Missing document_id, source, or text at {path.name}:{line_number}"
                 )
+            source_index = record.get("source_index")
+            if source_index is not None and (
+                isinstance(source_index, bool) or not isinstance(source_index, int)
+            ):
+                raise ValueError(
+                    f"source_index must be an integer at {path.name}:{line_number}"
+                )
             yield {
                 "document_id": document_id,
                 "source": source,
                 "text": text,
+                "source_index": source_index,
             }
 
 
@@ -104,6 +112,7 @@ def audit_dataset(
         source_stats: dict[str, dict[str, int]] = defaultdict(
             lambda: {"documents": 0, "words": 0, "characters": 0}
         )
+        source_indices: dict[str, list[int]] = defaultdict(list)
         duplicate_ids_here = 0
         duplicate_text_here = 0
         cross_split_duplicates_here = 0
@@ -121,6 +130,8 @@ def audit_dataset(
             source_stats[source]["documents"] += 1
             source_stats[source]["words"] += words
             source_stats[source]["characters"] += characters
+            if record["source_index"] is not None:
+                source_indices[source].append(record["source_index"])
             source_to_splits[source].add(split_name)
             if record["document_id"] in document_id_to_split:
                 duplicate_ids_here += 1
@@ -154,7 +165,33 @@ def audit_dataset(
             "duplicate_normalized_text_records": duplicate_text_here,
             "cross_split_duplicate_text_records": cross_split_duplicates_here,
             "source_stats": dict(sorted(source_stats.items())),
+            "source_index_ranges": {
+                source: {
+                    "minimum": min(indices),
+                    "maximum": max(indices),
+                    "records": len(indices),
+                    "strictly_increasing": all(
+                        left < right for left, right in zip(indices, indices[1:])
+                    ),
+                }
+                for source, indices in sorted(source_indices.items())
+            },
         }
+        for source, indices in source_indices.items():
+            if len(indices) > 1 and any(
+                left >= right for left, right in zip(indices, indices[1:])
+            ):
+                report["issues"].append(
+                    f"Source positions are not strictly increasing in {split_name}: {source}"
+                )
+        if manifest.get("split_strategy") == "sequential":
+            missing_indices = document_count - sum(
+                len(indices) for indices in source_indices.values()
+            )
+            if missing_indices:
+                report["issues"].append(
+                    f"{split_name} has {missing_indices} records without source_index."
+                )
         if tokenizer is not None:
             split_report["tokenizer_tokens"] = token_count
         report["splits"][split_name] = split_report
@@ -165,6 +202,23 @@ def audit_dataset(
     report["source_overlap"] = sorted(
         source for source, names in source_to_splits.items() if len(names) > 1
     )
+    if manifest.get("split_strategy") == "sequential":
+        split_order = ("train", "validation", "test")
+        for source, names in sorted(source_to_splits.items()):
+            ranges = []
+            for split_name in split_order:
+                split_report = report["splits"].get(split_name, {})
+                source_range = split_report.get("source_index_ranges", {}).get(source)
+                if source_range is not None:
+                    ranges.append((split_name, source_range))
+            for (previous_name, previous), (next_name, following) in zip(
+                ranges, ranges[1:]
+            ):
+                if previous["maximum"] >= following["minimum"]:
+                    report["issues"].append(
+                        f"Sequential source order is invalid for {source}: "
+                        f"{previous_name} overlaps or follows {next_name}."
+                    )
     report["duplicate_document_ids"] = duplicate_id_total
     report["duplicate_normalized_text_records"] = duplicate_text_total
     report["cross_split_duplicate_text_records"] = cross_split_duplicate_total
