@@ -83,7 +83,10 @@ def audit_dataset(
         "issues": [],
     }
     document_id_to_split: dict[str, str] = {}
-    text_hash_to_splits: dict[str, set[str]] = defaultdict(set)
+    text_hash_to_first_split: dict[str, str] = {}
+    duplicate_id_total = 0
+    duplicate_text_total = 0
+    cross_split_duplicate_total = 0
     source_to_splits: dict[str, set[str]] = defaultdict(set)
 
     for split_name in split_names:
@@ -102,6 +105,7 @@ def audit_dataset(
         )
         duplicate_ids_here = 0
         duplicate_text_here = 0
+        cross_split_duplicates_here = 0
         for record in _iter_records(path):
             document_count += 1
             text = record["text"]
@@ -117,16 +121,20 @@ def audit_dataset(
             source_stats[source]["words"] += words
             source_stats[source]["characters"] += characters
             source_to_splits[source].add(split_name)
-            text_hash_to_splits[content_hash].add(split_name)
             if record["document_id"] in document_id_to_split:
                 duplicate_ids_here += 1
+                duplicate_id_total += 1
             else:
                 document_id_to_split[record["document_id"]] = split_name
-            if text_hash_to_splits[content_hash] and (
-                content_hash in getattr(audit_dataset, "_seen_hashes", set())
-            ):
+            previous_split = text_hash_to_first_split.get(content_hash)
+            if previous_split is not None:
                 duplicate_text_here += 1
-            getattr(audit_dataset, "_seen_hashes", set()).add(content_hash)
+                duplicate_text_total += 1
+                if previous_split != split_name:
+                    cross_split_duplicates_here += 1
+                    cross_split_duplicate_total += 1
+            else:
+                text_hash_to_first_split[content_hash] = split_name
             if tokenizer is not None:
                 token_count += len(tokenizer.encode(text).ids)
 
@@ -142,6 +150,8 @@ def audit_dataset(
             ),
             "max_document_words": word_lengths[-1] if word_lengths else 0,
             "duplicate_document_ids_within_or_before_split": duplicate_ids_here,
+            "duplicate_normalized_text_records": duplicate_text_here,
+            "cross_split_duplicate_text_records": cross_split_duplicates_here,
             "source_stats": dict(sorted(source_stats.items())),
         }
         if tokenizer is not None:
@@ -154,37 +164,9 @@ def audit_dataset(
     report["source_overlap"] = sorted(
         source for source, names in source_to_splits.items() if len(names) > 1
     )
-    report["duplicate_document_ids"] = (
-        sum(
-            split.get("duplicate_document_ids_within_or_before_split", 0)
-            for split in report["splits"].values()
-        )
-    )
-    report["duplicate_normalized_text_records"] = sum(
-        len(names) > 0 for names in []
-    )
-    # Re-read only IDs and content hashes to count duplicates accurately across all splits.
-    seen_text: dict[str, str] = {}
-    duplicate_text_records = 0
-    cross_split_duplicates = 0
-    for split_name in split_names:
-        path = root / f"{split_name}.jsonl"
-        if not path.is_file():
-            continue
-        for record in _iter_records(path):
-            fingerprint = hashlib.sha256(
-                " ".join(record["text"].casefold().split()).encode("utf-8")
-            ).hexdigest()
-            previous_split = seen_text.get(fingerprint)
-            if previous_split is not None:
-                duplicate_text_records += 1
-                if previous_split != split_name:
-                    cross_split_duplicates += 1
-            else:
-                seen_text[fingerprint] = split_name
-
-    report["duplicate_normalized_text_records"] = duplicate_text_records
-    report["cross_split_duplicate_text_records"] = cross_split_duplicates
+    report["duplicate_document_ids"] = duplicate_id_total
+    report["duplicate_normalized_text_records"] = duplicate_text_total
+    report["cross_split_duplicate_text_records"] = cross_split_duplicate_total
     if report["duplicate_document_ids"]:
         report["issues"].append("Duplicate document IDs appear across split files.")
     if cross_split_duplicates:
