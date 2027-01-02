@@ -60,12 +60,17 @@ def generate_text(
         temperature=temperature,
         top_k=top_k,
         eos_token_id=int(special_tokens["[EOS]"]),
+        forbidden_token_ids=[
+            int(special_tokens["[PAD]"]),
+            int(special_tokens["[UNK]"]),
+            int(special_tokens["[BOS]"]),
+        ],
     )[0].tolist()
     new_tokens = generated[len(prefix):]
     eos = int(special_tokens["[EOS]"])
     if eos in new_tokens:
         new_tokens = new_tokens[:new_tokens.index(eos)]
-    return tokenizer.decode(new_tokens).strip()
+    return tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
 
 
 def main() -> None:
