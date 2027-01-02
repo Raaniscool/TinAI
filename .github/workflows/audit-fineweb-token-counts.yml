@@ -1,0 +1,106 @@
+name: TinAI FineWeb-Edu Exact Token Audit
+
+on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - ".github/workflows/audit-fineweb-token-counts.yml"
+      - "experiments/small_lm/audit_data.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download audited FineWeb-Edu corpus
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Corpus
+          path: data/processed/fineweb-edu
+          repository: ${{ github.repository }}
+          run-id: "53252215303"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download verified 8192-entry tokenizer
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Tokenizer-8192
+          path: artifacts/fineweb-edu-10m
+          repository: ${{ github.repository }}
+          run-id: "53264751541"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install tokenizer dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "tokenizers>=0.19,<1.0"
+
+      - name: Count exact BPE tokens in each full split
+        run: |
+          mkdir -p runs/fineweb-edu-10m
+          python -m experiments.small_lm.audit_data \
+            data/processed/fineweb-edu \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --output runs/fineweb-edu-10m/dataset-audit.json
+
+      - name: Validate and report total token budget
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("runs/fineweb-edu-10m/dataset-audit.json")
+          report = json.loads(path.read_text(encoding="utf-8"))
+          assert report["status"] == "passed", report["issues"]
+          assert report["cross_split_duplicate_text_records"] == 0
+          counts = {
+              name: {
+                  "documents": split["documents"],
+                  "approximate_words": split["approximate_words"],
+                  "bpe_tokens": split["tokenizer_tokens"],
+              }
+              for name, split in report["splits"].items()
+          }
+          total_bpe_tokens = sum(item["bpe_tokens"] for item in counts.values())
+          result = {
+              "status": report["status"],
+              "vocabulary_size": report["tokenizer"]["vocab_size"],
+              "splits": counts,
+              "all_splits_bpe_tokens": total_bpe_tokens,
+              "training_bpe_tokens": counts["train"]["bpe_tokens"],
+              "training_examples_at_batch1_context512_one_epoch":
+                  (counts["train"]["bpe_tokens"] + 511) // 512,
+              "training_examples_at_batch2_context512_one_epoch":
+                  (counts["train"]["bpe_tokens"] + 1023) // 1024,
+              "parameters": 10_126_336,
+              "notes": "Exact BPE token counts after tokenizer fitting on training split only; validation and test counts are audit-only and must remain held out.",
+          }
+          path.with_name("token-budget.json").write_text(
+              json.dumps(result, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2))
+          PY
+
+      - name: Upload full-corpus token audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Exact-Token-Audit
+          path: |
+            runs/fineweb-edu-10m/dataset-audit.json
+            runs/fineweb-edu-10m/token-budget.json
+          if-no-files-found: error
+          retention-days: 30
