@@ -30,6 +30,34 @@ from experiments.small_lm.model import ModelConfig, TinyGPT
 from experiments.small_lm.train_chat import AssistantOnlyDataset
 
 
+def count_assistant_utf8_bytes(test_jsonl: str | Path) -> int:
+    """Count assistant message bytes represented in the test examples."""
+    total = 0
+    path = Path(test_jsonl)
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSON at {path}:{line_number}") from exc
+            messages = record.get("messages") if isinstance(record, dict) else None
+            if not isinstance(messages, list):
+                raise ValueError(f"Missing messages at {path}:{line_number}")
+            for message in messages:
+                if not isinstance(message, dict):
+                    raise ValueError(f"Invalid message at {path}:{line_number}")
+                if message.get("role") == "assistant":
+                    value = message.get("text")
+                    if not isinstance(value, str):
+                        raise ValueError(f"Invalid assistant text at {path}:{line_number}")
+                    total += len(value.encode("utf-8"))
+    if total == 0:
+        raise ValueError(f"No assistant text bytes found in {path}")
+    return total
+
+
 def evaluate_test_split(
     checkpoint_path: str | Path,
     tokenizer_path: str | Path,
@@ -67,6 +95,7 @@ def evaluate_test_split(
         eos_token_id=int(special["[EOS]"]),
         pad_token_id=int(special["[PAD]"]),
     )
+    assistant_utf8_bytes = count_assistant_utf8_bytes(test_jsonl)
     loader = DataLoader(
         dataset, batch_size=batch_size, shuffle=False, drop_last=False, num_workers=0
     )
@@ -95,7 +124,7 @@ def evaluate_test_split(
         )
     mean_nll = total_nll / total_tokens
     report: dict[str, object] = {
-        "format_version": 1,
+        "format_version": 2,
         "split": "oasst1_test",
         "checkpoint": str(checkpoint_path),
         "tokenizer": str(tokenizer_path),
@@ -104,11 +133,18 @@ def evaluate_test_split(
         "blocks": len(dataset),
         "assistant_targets_evaluated": total_tokens,
         "assistant_targets_expected": dataset.supervised_tokens,
-        "mean_negative_log_likelihood": mean_nll,
-        "perplexity": math.exp(mean_nll) if mean_nll < 20 else None,
+        "assistant_utf8_bytes": assistant_utf8_bytes,
+        "mean_negative_log_likelihood_nats_per_token": mean_nll,
+        "perplexity_per_token": math.exp(mean_nll) if mean_nll < 20 else None,
+        "assistant_bits_per_utf8_byte": total_nll / math.log(2) / assistant_utf8_bytes,
+        "metric_notes": [
+            "Per-token perplexity is not directly comparable between different vocabulary sizes.",
+            "Bits per UTF-8 byte normalizes held-out assistant-text code length by the same underlying text bytes.",
+            "The byte-normalized figure includes the model's EOS-token loss; it is a practical comparison metric, not a human quality score.",
+        ],
         "warning": (
-            "This is held-out assistant-token prediction loss, not a direct measure "
-            "of answer relevance, factuality, or conversational quality."
+            "Held-out predictive metrics do not directly measure answer relevance, "
+            "factuality, grammar, or conversational quality."
         ),
     }
     destination = Path(output_path)
