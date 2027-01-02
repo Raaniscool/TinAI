@@ -265,6 +265,32 @@ class ModelAndDatasetTests(unittest.TestCase):
         model = TinyGPT(config)
         self.assertEqual(parameter_count(model), 691_712)
 
+    def test_minimum_generation_length_suppresses_early_eos(self):
+        config = ModelConfig(
+            vocab_size=16, block_size=8, n_layer=1, n_head=1, n_embd=8, dropout=0.0
+        )
+        model = TinyGPT(config)
+        def force_eos(input_ids):
+            logits = torch.zeros(
+                input_ids.shape[0], input_ids.shape[1], config.vocab_size
+            )
+            logits[:, :, 3] = 100.0
+            return logits
+        model.forward = force_eos
+        output = model.generate(
+            torch.tensor([[2]], dtype=torch.long),
+            max_new_tokens=4,
+            min_new_tokens=2,
+            temperature=1.0,
+            top_k=1,
+            eos_token_id=3,
+            forbidden_token_ids=[0, 1, 2],
+        )[0].tolist()
+        generated = output[1:]
+        self.assertEqual(len(generated), 3)
+        self.assertNotIn(3, generated[:2])
+        self.assertEqual(generated[2], 3)
+
     def test_future_tokens_do_not_change_previous_logits(self):
         torch.manual_seed(4)
         config = ModelConfig(
