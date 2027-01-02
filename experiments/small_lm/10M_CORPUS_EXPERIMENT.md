@@ -15,7 +15,7 @@ The script:
 - writes the same JSONL record shape already consumed by TinAI's tokenizer, trainer, and audit tools;
 - records counts, filters, source identity, and limitations in `dataset_manifest.json`.
 
-The 100-million figure is an approximate **word** target, not an exact TinAI-token target. Train the tokenizer on the training split only, then run `audit_data.py` to get exact BPE-token counts. The default revision is `main` for convenience; pin a dataset commit SHA before a final reproducible comparison.
+The 100-million figure is an approximate **word** target, not an exact TinAI-token target. Train the tokenizer on the training split only, then run `audit_data.py` to get exact BPE-token counts. The source is pinned to FineWeb-Edu revision `87f09149ef4734204d70ed1d046ddc9ca3f2b8f9` so later changes to the dataset repository do not silently change this experiment.
 
 Do not commit the raw corpus or include it in desktop releases. Review the dataset card and underlying source terms before redistribution. A dataset-level license label does not automatically grant redistribution rights for every underlying web page.
 
@@ -25,10 +25,10 @@ From the repository root:
 
 ```powershell
 python -m pip install "datasets>=3.3,<5"
-python -m experiments.small_lm.prepare_fineweb_edu --output data/processed/fineweb-edu-100m --target-words 100000000 --min-score 3.0
+python -m experiments.small_lm.prepare_fineweb_edu --output data/processed/fineweb-edu-100m --target-words 100000000 --min-score 3.0 --revision 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9
 ```
 
-For a smaller first download and pipeline check, use `--target-words 1000000`. That is only a smoke test, not the intended training corpus.
+For a smaller first download and pipeline check, use `--target-words 1000000`. That is only a smoke test, not the intended training corpus. The experiment-branch workflow is also configured to build the 100-million-word target on a matching code push, run the dataset audit, and upload the prepared files as a temporary artifact.
 
 Then train the tokenizer on training documents only:
 
@@ -37,7 +37,7 @@ python -m experiments.small_lm.train_tokenizer --training-jsonl data/processed/f
 python -m experiments.small_lm.audit_data data/processed/fineweb-edu-100m --tokenizer artifacts/fineweb-edu-10m/tokenizer.json --output runs/fineweb-edu-10m/dataset-audit.json
 ```
 
-Inspect the audit before training. Confirm there are no cross-split duplicate records and record the actual BPE-token counts.
+Inspect the audit before training. Confirm there are no cross-split duplicate records and record the actual BPE-token counts. Also inspect `artifacts/fineweb-edu-10m/tokenizer_config.json`: the actual `vocab_size` must be exactly 8192. The tokenizer trainer treats that setting as a target maximum, so do not assume it reached the target without checking. The training metrics must then report exactly 10,126,336 parameters.
 
 ## 10M model configuration
 
@@ -63,7 +63,13 @@ python -m experiments.small_lm.train --train data/processed/fineweb-edu-100m/tra
 
 If that completes reliably, increase the batch size to 2 and run a measured training phase. Do not blindly copy the old 1,500-step schedule: a larger model needs more compute and may be undertrained at the same number of steps. Save the actual token budget, wall-clock time, validation curve, memory measurement, and generations. Compare with the smaller baseline using the same tokenizer/data split where possible.
 
-For the chat model, fine-tune the 10M checkpoint on the existing OASST1 train/validation split using `train_chat.py` with the same 10-layer, 8-head, width-256 configuration. Keep the OASST1 test split and all fixed evaluation prompts held out. This script only prepares broad pretraining text; it does not replace the separate supervised chat dataset.
+For chat fine-tuning, use the pretraining checkpoint as the initialization so the model keeps the learned weights and tokenizer. After the long pretraining run has saved `runs/fineweb-edu-10m-pretrain/model.pt`, run:
+
+```powershell
+python -m experiments.small_lm.train_chat --train data/processed/oasst1/train.jsonl --validation data/processed/oasst1/validation.jsonl --tokenizer artifacts/fineweb-edu-10m/tokenizer.json --init-checkpoint runs/fineweb-edu-10m-pretrain/model.pt --output-dir runs/fineweb-edu-10m-chat --max-steps 1000 --batch-size 1 --sequence-length 512 --threads 2 --seed 17 --eval-interval 100 --eval-batches 20
+```
+
+The sequence length must match the checkpoint context length. Keep the OASST1 test split and all fixed evaluation prompts held out. This corpus pipeline only prepares broad pretraining text; it does not replace the separate supervised chat dataset.
 
 ## Important limits
 
