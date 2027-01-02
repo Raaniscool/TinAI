@@ -1,0 +1,207 @@
+name: TinAI 10M FineWeb-Edu Model Smoke Test
+
+on:
+  push:
+    branches:
+      - experiment/10m-fineweb-corpus-2027-01
+    paths:
+      - ".github/workflows/train-10m-fineweb-smoke.yml"
+      - "experiments/small_lm/model.py"
+      - "experiments/small_lm/train.py"
+      - "experiments/small_lm/generate.py"
+      - "test_small_lm.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tinai-10m-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download audited 100M-word FineWeb-Edu corpus
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Corpus
+          path: data/processed/fineweb-edu
+          repository: ${{ github.repository }}
+          run-id: "53252215303"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download verified 8192-entry tokenizer
+        uses: actions/download-artifact@v4
+        with:
+          name: TinAI-FineWeb-Edu-Tokenizer-8192
+          path: artifacts/fineweb-edu-10m
+          repository: ${{ github.repository }}
+          run-id: "53264751541"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate corpus and tokenizer artifacts
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from tokenizers import Tokenizer
+
+          corpus = Path("data/processed/fineweb-edu")
+          tokenizer_dir = Path("artifacts/fineweb-edu-10m")
+          required = [
+              corpus / "train.jsonl",
+              corpus / "validation.jsonl",
+              corpus / "test.jsonl",
+              corpus / "dataset_manifest.json",
+              corpus / "audit.json",
+              tokenizer_dir / "tokenizer.json",
+              tokenizer_dir / "tokenizer_config.json",
+          ]
+          missing = [str(path) for path in required if not path.is_file()]
+          if missing:
+              raise SystemExit(f"Missing experiment inputs: {missing}")
+
+          manifest = json.loads((corpus / "dataset_manifest.json").read_text())
+          audit = json.loads((corpus / "audit.json").read_text())
+          metadata = json.loads((tokenizer_dir / "tokenizer_config.json").read_text())
+          tokenizer = Tokenizer.from_file(str(tokenizer_dir / "tokenizer.json"))
+          actual_vocab = tokenizer.get_vocab_size()
+
+          assert manifest["accepted_words_approximate"] >= 100_000_000
+          assert audit["status"] == "passed", audit.get("issues")
+          assert audit["cross_split_duplicate_text_records"] == 0
+          assert actual_vocab == 8192, actual_vocab
+          assert metadata["vocab_size"] == 8192, metadata
+          assert metadata["trained_documents"] == 113820, metadata
+
+          print(json.dumps({
+              "corpus_words": manifest["accepted_words_approximate"],
+              "corpus_audit": audit["status"],
+              "cross_split_duplicates": audit["cross_split_duplicate_text_records"],
+              "tokenizer_vocabulary": actual_vocab,
+              "tokenizer_training_documents": metadata["trained_documents"],
+          }, indent=2))
+          PY
+
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r experiments/small_lm/requirements.txt
+
+      - name: Run model and dataset regression tests
+        run: python -m unittest test_small_lm -v
+
+      - name: Run 10M model real-corpus training smoke test
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p runs/fineweb-edu-10m-smoke
+          /usr/bin/time -v python -m experiments.small_lm.train \
+            --train data/processed/fineweb-edu/train.jsonl \
+            --validation data/processed/fineweb-edu/validation.jsonl \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --output-dir runs/fineweb-edu-10m-smoke \
+            --sequence-length 512 \
+            --batch-size 1 \
+            --layers 10 \
+            --heads 8 \
+            --width 256 \
+            --dropout 0.05 \
+            --max-steps 20 \
+            --eval-interval 10 \
+            --eval-batches 2 \
+            --limit-train-documents 2000 \
+            --limit-validation-documents 500 \
+            --threads 2 \
+            --seed 17 2>&1 | tee runs/fineweb-edu-10m-smoke/training.log
+
+      - name: Verify parameter count, losses, and resource metrics
+        run: |
+          python - <<'PY'
+          import json
+          import math
+          import re
+          from pathlib import Path
+
+          root = Path("runs/fineweb-edu-10m-smoke")
+          metrics = json.loads((root / "metrics.json").read_text())
+          log = (root / "training.log").read_text(errors="replace")
+          config = metrics["model_config"]
+
+          assert metrics["parameters"] == 10_126_336, metrics["parameters"]
+          assert config == {
+              "vocab_size": 8192,
+              "block_size": 512,
+              "n_layer": 10,
+              "n_head": 8,
+              "n_embd": 256,
+              "dropout": 0.05,
+              "bias": True,
+          }, config
+          assert metrics["max_steps"] == 20
+          assert metrics["tokens_seen"] > 0
+          assert metrics["training_tokens_per_second_excluding_validation"] > 0
+          assert metrics["process_rss_megabytes_after_training"] is not None
+          assert all(math.isfinite(item["train_loss"]) for item in metrics["history"])
+
+          peak_match = re.search(r"Maximum resident set size \(kbytes\): (\d+)", log)
+          if not peak_match:
+              raise SystemExit("Could not find GNU time peak-RSS measurement")
+          peak_kb = int(peak_match.group(1))
+          summary = {
+              "parameters": metrics["parameters"],
+              "model_config": config,
+              "steps": metrics["max_steps"],
+              "tokens_seen": metrics["tokens_seen"],
+              "training_tokens_per_second_excluding_validation":
+                  metrics["training_tokens_per_second_excluding_validation"],
+              "wall_tokens_per_second_including_validation":
+                  metrics["wall_tokens_per_second_including_validation"],
+              "elapsed_seconds": metrics["elapsed_seconds"],
+              "process_rss_megabytes_after_training":
+                  metrics["process_rss_megabytes_after_training"],
+              "peak_rss_megabytes_gnu_time": round(peak_kb / 1024, 2),
+              "train_validation_history": metrics["history"],
+              "quality_claim": "none; this is a compute and pipeline smoke test",
+          }
+          (root / "smoke-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Check checkpoint reload and generation path
+        run: |
+          python -m experiments.small_lm.generate \
+            "The purpose of education is" \
+            --checkpoint runs/fineweb-edu-10m-smoke/model.pt \
+            --tokenizer artifacts/fineweb-edu-10m/tokenizer.json \
+            --max-new-tokens 32 \
+            --min-new-tokens 8 \
+            > runs/fineweb-edu-10m-smoke/generation.txt
+          test -s runs/fineweb-edu-10m-smoke/generation.txt
+          cat runs/fineweb-edu-10m-smoke/generation.txt
+
+      - name: Upload 10M smoke results
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinAI-10M-FineWeb-Edu-Smoke
+          path: |
+            runs/fineweb-edu-10m-smoke/model.pt
+            runs/fineweb-edu-10m-smoke/metrics.json
+            runs/fineweb-edu-10m-smoke/smoke-summary.json
+            runs/fineweb-edu-10m-smoke/training.log
+            runs/fineweb-edu-10m-smoke/generation.txt
+          if-no-files-found: error
+          retention-days: 30
