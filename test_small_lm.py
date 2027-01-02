@@ -105,6 +105,29 @@ class DataPreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "three distinct source"):
             split_documents(docs, strategy="source")
 
+    def test_sequential_split_uses_contiguous_source_ranges(self):
+        docs = [
+            Document(f"{source}-{index}", source, f"Text {source} {index}.", index)
+            for source in ("alpha.txt", "beta.txt")
+            for index in range(100)
+        ]
+        splits = split_documents(docs, strategy="sequential")
+        expected = {
+            "train": list(range(90)),
+            "validation": list(range(90, 95)),
+            "test": list(range(95, 100)),
+        }
+        for split_name, items in splits.items():
+            self.assertEqual(
+                {source: [item.source_index for item in items if item.source == source]
+                 for source in ("alpha.txt", "beta.txt")},
+                {"alpha.txt": expected[split_name], "beta.txt": expected[split_name]},
+            )
+        ids = [{item.document_id for item in items} for items in splits.values()]
+        self.assertFalse(ids[0] & ids[1])
+        self.assertFalse(ids[0] & ids[2])
+        self.assertFalse(ids[1] & ids[2])
+
     def test_existing_evaluation_file_contains_exactly_30_prompts(self):
         root = Path(__file__).resolve().parent
         prompts = read_numbered_prompts(root / "EVALUATION_PROMPTS.md")
@@ -239,6 +262,30 @@ class ModelAndDatasetTests(unittest.TestCase):
             _, target_b = dataset[1]
             self.assertEqual(int(target_a[1]), 2)
             self.assertEqual(int(target_b[1]), 2)
+
+    def test_dataset_packs_adjacent_records_within_each_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "train.jsonl"
+            records = [
+                {"document_id": "a", "source": "same.txt", "source_index": 0, "text": "first"},
+                {"document_id": "b", "source": "same.txt", "source_index": 1, "text": "second"},
+            ]
+            path.write_text(
+                "".join(json.dumps(record) + "\n" for record in records),
+                encoding="utf-8",
+            )
+            dataset = DocumentBlockDataset(
+                path, FakeTokenizer(), sequence_length=5,
+                bos_token_id=1, eos_token_id=2, pad_token_id=0,
+            )
+            self.assertEqual(len(dataset), 1)
+            self.assertEqual(dataset.valid_target_tokens, 5)
+            self.assertEqual(dataset.padding_slots, 0)
+            inputs, targets = dataset[0]
+            self.assertEqual(int(targets[1]), 2)
+            self.assertEqual(int(targets[2]), 1)
+            self.assertEqual(int(targets[4]), 2)
+            self.assertEqual(int(inputs[3]), 1)
 
 
 if __name__ == "__main__":
