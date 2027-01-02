@@ -54,7 +54,7 @@ def evaluate(
         started = time.perf_counter()
         prompt_text = str(item["prompt"])
         if chat_format:
-            prompt_text = f"<|user|>\\n{prompt_text}\\n<|assistant|>\\n"
+            prompt_text = f"<|user|>\n{prompt_text}\n<|assistant|>\n"
         response = generate_text(
             model, tokenizer, special, prompt_text,
             max_new_tokens, temperature, top_k,
