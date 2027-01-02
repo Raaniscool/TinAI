@@ -28,6 +28,10 @@ python -m experiments.small_lm.evaluate_dialogues \\
 
 The evaluator appends each generated assistant response to the conversation before generating the next turn. This tests actual context carryover rather than treating each question as an independent prompt. It uses deterministic per-turn seeds and the same generation settings for every model.
 
+## Evaluate the four capacity candidates from an existing run
+
+After the `TinAI Capacity Comparison` workflow has completed successfully, run `.github/workflows/capacity-multiturn-evaluation.yml` with that workflow run's numeric ID as `capacity_run_id`. The workflow downloads each candidate's already-trained checkpoint and tokenizer from the selected run, then generates one 12-dialogue / 34-turn report per candidate. It does not retrain any model. Each report is uploaded as `TinAI-MultiTurn-<candidate>` and keeps `human_scores` empty for manual review. The selected run must contain all four `TinAI-Capacity-<candidate>` artifacts; an incomplete run will fail rather than silently skip a candidate.
+
 ## Scoring
 
 Review each dialogue as a whole. For each turn, score:
