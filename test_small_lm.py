@@ -192,7 +192,6 @@ class DatasetAuditTests(unittest.TestCase):
 
 
 @unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
-@unittest.skipIf(torch is None, "PyTorch is an optional experiment dependency")
 class ModelAndDatasetTests(unittest.TestCase):
     def test_model_parameter_count_and_output_shape(self):
         torch.manual_seed(3)
