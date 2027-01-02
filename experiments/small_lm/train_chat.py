@@ -130,8 +130,8 @@ class AssistantOnlyDataset(Dataset):
         offset = self.blocks[index]
         end = offset + self.sequence_length
         return (
-            torch.tensor(self.input_tokens[offset:end], dtype=torch.long),
-            torch.tensor(self.target_tokens[offset:end], dtype=torch.long),
+            torch.tensor(list(self.input_tokens[offset:end]), dtype=torch.long),
+            torch.tensor(list(self.target_tokens[offset:end]), dtype=torch.long),
         )
 
 
