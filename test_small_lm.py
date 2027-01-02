@@ -111,6 +111,11 @@ class ModelAndDatasetTests(unittest.TestCase):
         self.assertEqual(tuple(output.shape), (1, 4, 300))
         self.assertLess(parameter_count(model), 100_000)
 
+    def test_initial_research_configuration_has_expected_parameter_count(self):
+        config = ModelConfig(vocab_size=2048)
+        model = TinyGPT(config)
+        self.assertEqual(parameter_count(model), 691_712)
+
     def test_future_tokens_do_not_change_previous_logits(self):
         torch.manual_seed(4)
         config = ModelConfig(
