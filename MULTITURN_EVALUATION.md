@@ -13,7 +13,7 @@ The 12 dialogue scenarios cover:
 - multi-step arithmetic and reasoning;
 - maintaining topic continuity.
 
-The file \`MULTITURN_EVALUATION.json\` contains 12 dialogues and 29 user turns. Each turn has explicit human-review checks. Those checks are evaluation criteria, not answer strings or training targets.
+The file \`MULTITURN_EVALUATION.json\` contains 12 dialogues and 34 user turns. Each turn has explicit human-review checks. Those checks are evaluation criteria, not answer strings or training targets.
 
 ## Run
 
