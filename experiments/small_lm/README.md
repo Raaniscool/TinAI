@@ -67,6 +67,16 @@ python -m experiments.small_lm.data path\to\book_texts --document-mode file --ou
 
 This produces a stricter book-level holdout. Paragraph mode is useful for very large single documents, but paragraphs from the same source book can then appear in different splits.
 
+### Audit the prepared corpus
+
+Run the audit before training:
+
+~~~powershell
+python -m experiments.small_lm.audit_data data\processed\babylm-source-holdout --output runs\babylm-source-holdout\dataset-audit.json
+~~~
+
+After training the tokenizer, rerun it with `--tokenizer artifacts\babylm\tokenizer.json` to record exact BPE-token counts. The audit reports per-source document and word counts, file hashes, split overlap, duplicate document IDs, and exact normalized-text duplicates. It does not print raw text, change the splits, or detect near-duplicates. A warning exit means inspect the report before training.
+
 The preparation step:
 - preserves document text and source filenames;
 - removes Project Gutenberg wrapper markers when present;
