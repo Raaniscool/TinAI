@@ -488,8 +488,26 @@ class ResumablePretrainingTests(unittest.TestCase):
             self.assertEqual(max(optimizer_steps), 3)
 
             changed_tokenizer = root / "different-tokenizer"
+            alternate_train_path = root / "alternate-train.jsonl"
+            alternate_records = [
+                {
+                    "document_id": f"alternate-{index}",
+                    "source": "alternate-source",
+                    "text": (
+                        "Astronomy and biology describe different parts of nature. "
+                        "Zebras, galaxies, ocean currents, and scientific discoveries "
+                        f"appear in alternate example {index}."
+                    ) * 12,
+                }
+                for index in range(18)
+            ]
+            alternate_train_path.write_text(
+                "".join(json.dumps(item) + "\n" for item in alternate_records),
+                encoding="utf-8",
+            )
             train_tokenizer(
-                train_path, changed_tokenizer, vocab_size=512, min_frequency=1
+                alternate_train_path, changed_tokenizer,
+                vocab_size=512, min_frequency=1
             )
             bad_args = make_args(root / "bad-resume", second_output / "model.pt")
             bad_args.tokenizer = str(changed_tokenizer / "tokenizer.json")
