@@ -38,3 +38,8 @@ A versus Control isolates vocabulary size at the small architecture. B versus Co
 5. Report parameter count, training duration, tokens processed, validation/test loss, and generation quality together.
 
 Do not choose a winner from training loss alone. Do not merge a candidate into the desktop app until its outputs show a real, repeatable improvement.
+
+
+## Automation
+
+The matrix is implemented in `.github/workflows/capacity-comparison.yml`. It first prepares one shared pinned dataset artifact, then runs the control and three candidates independently so each receives the same data and training budget. Each candidate uploads its tokenizer, pretraining and chat checkpoints, exact generations, metrics, and held-out test report.
