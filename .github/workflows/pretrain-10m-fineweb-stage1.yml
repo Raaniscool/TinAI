@@ -157,7 +157,7 @@ jobs:
           metrics = json.loads((root / "metrics.json").read_text())
           evaluation = json.loads((root / "evaluation.json").read_text())
           log = (root / "training.log").read_text(errors="replace")
-          peak_match = re.search(r"Maximum resident set size \\(kbytes\\): (\\d+)", log)
+          peak_match = re.search(r"Maximum resident set size \(kbytes\): (\d+)", log)
           if not peak_match:
               raise SystemExit("Peak RSS measurement missing from GNU time output")
           peak_mb = round(int(peak_match.group(1)) / 1024, 2)
@@ -187,7 +187,7 @@ jobs:
               "quality_note": "Human response ratings have not been assigned; the evaluation artifact contains raw generations only.",
           }
           (root / "pretrain-summary.json").write_text(
-              json.dumps(summary, indent=2) + "\\n", encoding="utf-8"
+              json.dumps(summary, indent=2) + "\n", encoding="utf-8"
           )
           print(json.dumps(summary, indent=2))
           PY
