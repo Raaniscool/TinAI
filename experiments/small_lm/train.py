@@ -195,6 +195,8 @@ def train_model(args: argparse.Namespace) -> dict[str, Any]:
             "max_steps, batch_size, threads, eval_interval, and eval_batches must be positive"
         )
 
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
     torch.set_num_threads(args.threads)
     device = torch.device("cpu")
 
