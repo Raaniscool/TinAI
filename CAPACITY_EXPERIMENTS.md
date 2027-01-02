@@ -27,11 +27,11 @@ A versus Control isolates vocabulary size at the small architecture. B versus Co
 - OASST1 test trees are not used for gradient updates, tokenizer training, or model selection.
 - The new 30-prompt capacity set and the existing 30-prompt development set are not included in training.
 - Conversation trees are split as indivisible groups, preventing sibling responses from crossing splits.
-- Every run records the exact model configuration, tokenizer metadata, source manifests, training metrics, generated text, and held-out test loss.
+- Every run records the exact model configuration, tokenizer metadata, source manifests, training metrics, generated text, held-out test loss, and byte-normalized assistant-text code length.
 
 ## Evaluation
 
-1. Compare assistant-only next-token loss on the untouched OASST1 test split. This is a predictive metric, not a direct score of answer quality.
+1. Compare assistant-only predictive loss on the untouched OASST1 test split. Use bits per UTF-8 byte for comparisons across different vocabulary sizes; per-token perplexity is not directly comparable across tokenizers. Neither metric is a direct score of answer quality.
 2. Compare exact output on the same 30 held-out capacity prompts with chat formatting, temperature 0.8, top-k 40, 80-token cap, and per-prompt deterministic seeds.
 3. Keep the original 30 prompts as a second development comparison, not as an unseen test.
 4. Manually score the held-out capacity prompts for relevance, completeness, coherence, grammar/readability, and topic consistency, each 0-2. Check factuality separately.
