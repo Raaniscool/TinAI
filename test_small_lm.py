@@ -64,7 +64,7 @@ class DataPreparationTests(unittest.TestCase):
     def test_minimum_one_character_keeps_single_letter_utterances(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "speech.txt"
-            path.write_text("I\\na\\nNo\\n", encoding="utf-8")
+            path.write_text("I\na\nNo\n", encoding="utf-8")
             documents, stats = load_documents(
                 [path], mode="line", min_characters=1
             )
