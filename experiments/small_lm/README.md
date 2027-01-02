@@ -187,3 +187,38 @@ The report records exact generations, response time, and sampling settings. It d
 - A fluent but irrelevant or false answer is not a successful answer.
 - Compare against the current sentence retriever and four-gram baseline using identical prompts.
 - Do not integrate or release the neural model until repeatable held-out results are better.
+
+
+## 8. Supervised chat fine-tuning
+
+The first BabyLM run showed why general text pretraining is not enough: the model learned next-token statistics but did not produce useful answers to chat prompts. TinAI now has a separate supervised chat stage built around the English, reviewed, non-synthetic assistant responses in OpenAssistant OASST1.
+
+The OASST1 preparation script reconstructs bounded parent context and creates examples that end at an assistant reply. It assigns whole conversation trees to train, validation, or test, so sibling replies cannot leak across splits. The prepared JSONL contains both a readable text form and structured `messages` for the fine-tuning loader. The held-out test split must remain unused during training and tuning.
+
+Download the pinned source and prepare the splits:
+
+~~~powershell
+hf download OpenAssistant/oasst1 2023-04-12_oasst_ready.messages.jsonl.gz --repo-type dataset --revision fdf72ae0827c1cda404aff25b6603abec9e3399b --local-dir data/raw/oasst1
+python -m experiments.small_lm.prepare_oasst data/raw/oasst1/2023-04-12_oasst_ready.messages.jsonl.gz --output data/processed/oasst1 --max-context-messages 8
+python -m unittest test_oasst test_chat_train -v
+~~~
+
+Fine-tune the BabyLM checkpoint. The loss is applied only to assistant answer text and assistant end tokens. User messages remain in the input as context but are masked from the objective:
+
+~~~powershell
+python -m experiments.small_lm.train_chat --train data/processed/oasst1/train.jsonl --validation data/processed/oasst1/validation.jsonl --tokenizer artifacts/babylm/tokenizer.json --init-checkpoint runs/babylm-256/model.pt --output-dir runs/oasst-chat --sequence-length 256 --batch-size 8 --max-steps 3000 --eval-interval 250 --threads 2
+~~~
+
+Try a chat-formatted prompt:
+
+~~~powershell
+python -m experiments.small_lm.generate "What is a peninsula?" --chat --checkpoint runs/oasst-chat/model.pt --tokenizer artifacts/babylm/tokenizer.json
+~~~
+
+Evaluate the unchanged prompt set using the same chat format:
+
+~~~powershell
+python -m experiments.small_lm.evaluate --checkpoint runs/oasst-chat/model.pt --tokenizer artifacts/babylm/tokenizer.json --output runs/oasst-chat/evaluation.json --chat-format
+~~~
+
+A lower assistant-only validation loss is useful training evidence, not proof of coherent, relevant, or factual answers. Keep the model isolated from the desktop application until exact held-out outputs are reviewed.
