@@ -27,7 +27,17 @@ class OASSTPreparationTests(unittest.TestCase):
     def _write(self, path, records):
         with gzip.open(path, "wt", encoding="utf-8") as handle:
             for item in records:
-                handle.write(json.dumps(item) + "\n")
+                handle.write(json.dumps(item) + "\\n")
+
+    def _read_all(self, output):
+        return [
+            item
+            for split in ("train", "validation", "test")
+            for item in (
+                json.loads(line)
+                for line in (output / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()
+            )
+        ]
 
     def test_builds_multiturn_context_and_keeps_assistant_target(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -39,10 +49,16 @@ class OASSTPreparationTests(unittest.TestCase):
                 record("u2", "a1", "prompter", "How is it different from an ocean?"),
                 record("a2", "u2", "assistant", "An ocean is much larger and salty."),
             ]
+            for index in range(120):
+                tree = f"extra-{index}"
+                rows.extend([
+                    record(f"eu-{index}", None, "prompter", f"Extra question {index}?", tree),
+                    record(f"ea-{index}", f"eu-{index}", "assistant", f"Extra answer {index}.", tree),
+                ])
             self._write(source, rows)
             report = prepare_oasst(source, output)
-            saved = [json.loads(line) for line in (output / "train.jsonl").read_text().splitlines()]
-            self.assertEqual(report["split_examples"]["train"], 2)
+            saved = self._read_all(output)
+            self.assertEqual(sum(report["split_examples"].values()), len(saved))
             latest = next(item for item in saved if item["document_id"] == "a2")
             self.assertIn("<|user|>\\nWhat is a lake?", latest["text"])
             self.assertIn("<|assistant|>\\nA lake is inland water.", latest["text"])
@@ -53,7 +69,7 @@ class OASSTPreparationTests(unittest.TestCase):
             source = Path(folder) / "messages.jsonl.gz"
             output = Path(folder) / "out"
             rows = []
-            for index in range(80):
+            for index in range(120):
                 tree = f"tree-{index}"
                 user = record(f"u-{index}", None, "prompter", f"Question {index}?", tree)
                 assistant = record(f"a-{index}", f"u-{index}", "assistant", f"Answer {index}.", tree)
@@ -85,8 +101,7 @@ class OASSTPreparationTests(unittest.TestCase):
                 record("u5", None, "prompter", "Pregunta cinco?", "t5"),
                 record("a5", "u5", "assistant", "Respuesta.", "t5", lang="es"),
             ]
-            # Add enough independent trees to populate deterministic splits.
-            for index in range(80):
+            for index in range(120):
                 tree = f"extra-{index}"
                 rows.extend([
                     record(f"eu-{index}", None, "prompter", f"Extra question {index}?", tree),
@@ -94,18 +109,18 @@ class OASSTPreparationTests(unittest.TestCase):
                 ])
             self._write(source, rows)
             report = prepare_oasst(source, output)
-            self.assertEqual(report["counts"]["eligible_assistant_messages"], 81)
+            self.assertEqual(report["counts"]["eligible_assistant_messages"], 121)
             self.assertEqual(report["counts"]["messages_seen"], len(rows))
 
-    def test_rejects_even_context_limit(self):
+    def test_rejects_odd_context_limit(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "messages.jsonl.gz"
             self._write(source, [
                 record("u", None, "prompter", "Question?", "t"),
                 record("a", "u", "assistant", "Answer.", "t"),
             ])
-            with self.assertRaisesRegex(ValueError, "odd integer"):
-                prepare_oasst(source, Path(folder) / "out", max_context_messages=4)
+            with self.assertRaisesRegex(ValueError, "even integer"):
+                prepare_oasst(source, Path(folder) / "out", max_context_messages=7)
 
     def test_rejects_duplicate_message_ids(self):
         with tempfile.TemporaryDirectory() as folder:
